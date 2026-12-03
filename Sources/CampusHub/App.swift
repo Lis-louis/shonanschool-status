@@ -109,10 +109,12 @@ struct UpdateBanner: View {
             switch u.state {
             case .available(let v):
                 Image(systemName: "sparkles").foregroundStyle(p.accent)
-                Text("新しいバージョン \(v) が出ています（今は \(AppUpdater.currentVersion)）。ソースを取り込んでビルドし直すと更新できます")
+                Text("新しいバージョン \(v) が出ています（今は \(AppUpdater.currentVersion)）")
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Button { u.openHowToUpdate() } label: { Label("更新のしかた", systemImage: "book") }
+                Button { u.openInstaller(v) } label: { Label("インストーラーを開く", systemImage: "arrow.down.circle") }
                     .buttonStyle(PrimaryButtonStyle())
+                Button { u.openHowToUpdate() } label: { Label("自分で更新", systemImage: "terminal") }
+                    .buttonStyle(SoftButtonStyle())
                 Button("あとで") { u.hiddenVersion = v }.buttonStyle(SoftButtonStyle())
             default:
                 EmptyView()

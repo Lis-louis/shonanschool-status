@@ -30,12 +30,12 @@
 
 ## Install
 
-On Windows, download the installer from [Releases (latest)](https://github.com/Lis-louis/shonanschool-status/releases/latest). There is no Mac installer: build it on your own Mac with the steps below (just copy and paste).
+Download the installer from [Releases (latest)](https://github.com/Lis-louis/shonanschool-status/releases/latest). On a Mac you can also build it yourself.
 
 | OS | File | Steps |
 |---|---|---|
 | Windows | `CampusHub-Setup-<version>.exe` from [Releases](https://github.com/Lis-louis/shonanschool-status/releases/latest) | Run it and follow the setup (install location → Install). Installs for the current user, no administrator rights needed. Creates desktop and Start menu shortcuts |
-| macOS | None (build it yourself) | Run three lines in Terminal as described in "[Installing on a Mac](#installing-on-a-mac)". Installs キャンパスハブ.app into Applications. Runs on both Apple silicon and Intel Macs |
+| macOS | `CampusHub-<version>.pkg` | Open it and follow the steps (**macOS blocks it at first**; see "[Installing on a Mac](#installing-on-a-mac)"). You can also build it yourself. Runs on Apple silicon and Intel. |
 
 To uninstall: on Windows, use **Settings → Apps → Installed apps → キャンパスハブ → Uninstall**. On macOS, move キャンパスハブ from Applications to the Trash.
 
@@ -43,7 +43,20 @@ To uninstall: on Windows, use **Settings → Apps → Installed apps → キャ�
 
 ### Installing on a Mac
 
-There is no Mac installer (.pkg): an installer without Apple signing and notarization gets blocked by macOS and doesn't install properly. A copy you build on your own Mac runs without any warning.
+There are two ways. Both install the same app.
+
+#### Option A: use the installer (easy)
+
+1. Download `CampusHub-<version>.pkg` from [Releases (latest)](https://github.com/Lis-louis/shonanschool-status/releases/latest) and open it
+2. It has no Apple signature, so macOS shows a warning and stops. Close the warning (do not move it to the Trash)
+3. Open **System Settings → Privacy & Security** and click **Open Anyway** near the bottom
+4. Follow the installer. CampusHub opens when it finishes
+
+Macs managed by a school or company may not allow this. If it does not work, use option B.
+
+#### Option B: build it yourself
+
+This uses Terminal. You build it on your own Mac, so there is no warning.
 
 1. Open **Terminal** (Finder → Applications → Utilities → Terminal).
 2. First time only, install the build tools. Paste this, press Return, and click "Install" in the window that appears (if it says "already installed", you already have them).
@@ -78,7 +91,10 @@ To check right away, use **Settings → App → Check for updates** (or the menu
 
 #### macOS
 
-When a new version comes out, the Mac version shows "**New version x.y.z is available [How to update (更新のしかた)]**" at the top of the window (it checks [Releases](https://github.com/Lis-louis/shonanschool-status/releases) at launch and every 3 hours after that). It doesn't replace itself, so run this in Terminal:
+When a new version comes out, the Mac version tells you at the top of the window (it checks [Releases](https://github.com/Lis-louis/shonanschool-status/releases) at launch and every 3 hours after that). It doesn't replace itself, so update in one of these ways:
+
+- **With the installer**: click [インストーラーを開く], download the new `.pkg`, and install it as in option A (right after a release the `.pkg` may take a few minutes to appear)
+- **Yourself**: run this in Terminal (if you used option A, do steps 1–3 of option B first)
 
 ```sh
 cd ~/shonanschool-status
@@ -167,14 +183,14 @@ swift run                          # launch for development
 swift test                         # unit tests
 ```
 
-### Building the installer (Windows)
+### Building the installers
 
 | Installer | Command | Output |
 |---|---|---|
 | Windows `.exe` | `cd windows && npm run dist:win` (on Windows)<br>`./scripts/build-windows.sh` (on a Mac) | `dist/windows/CampusHub-Setup-<version>.exe` |
 
 - The Windows `.exe` can also be built on a Mac (`./scripts/build-windows.sh --run` to preview the screens, `--test` to run the tests only).
-- The Mac version has no installer; everyone installs it with `./scripts/build-app.sh --install` (see "[Installing on a Mac](#installing-on-a-mac)").
+- `./scripts/build-pkg.sh` (on a Mac) builds the Mac installer, `dist/CampusHub-<version>.pkg` (no Apple signature).
 
 ### Publishing a new version (Windows and macOS)
 
@@ -186,7 +202,7 @@ Windows and Mac share one version number: `"version"` in `windows/package.json` 
 
 GitHub Actions (`.github/workflows/release-windows.yml`) then runs the tests, builds the Windows installer, and publishes it to [Releases](https://github.com/Lis-louis/shonanschool-status/releases) (tag `v<version>`): `CampusHub-Setup-<version>.exe`, `.exe.blockmap`, and `latest.yml`.
 
-Once it is published, installed Windows copies show "Restart to update". The Mac version shows "a new version is available", and each user runs `git pull` and rebuilds.
+Once it is published, installed Windows copies show "Restart to update". The Mac version shows "a new version is available", and each user updates with the installer or `git pull`. The `.pkg` is added to the same Release automatically (`.github/workflows/release-mac.yml`).
 
 - Pushing without bumping `version` does nothing (the Release for that version already has its files).
 - Follow progress in the **Actions** tab on GitHub. To run it by hand: Actions → "Windows 版をリリース" → **Run workflow**. This also re-uploads any missing files after a failed run.
@@ -241,11 +257,11 @@ scripts/                  build scripts for the Mac .app and Windows .exe
 
 | Item | Status |
 |---|---|
-| Mac version (SwiftUI) | Done (build it yourself; notifies you of new versions) |
+| Mac version (SwiftUI) | Done (installer or build it yourself; notifies you of new versions) |
 | Windows version (Electron) | Done (installer and automatic updates) |
 | Moodle / Campus Square sign-in and reading | Done |
 | University mail (Gmail) connection | Ended in 0.4.0 (Google data saved by earlier versions is deleted from the device on first launch after updating) |
-| Distributing the Mac installer (.pkg) | Dropped (unsigned, unnotarized installers don't install reliably; switched to building it yourself) |
+| Distributing the Mac installer (.pkg) | Yes (no Apple signature; resumed in 0.6.1) |
 
 ### Unconfirmed and estimated values
 

@@ -35,19 +35,22 @@
 - 起動の演出と同じ星・花びらに、光の粒と十字のきらめきを足したもの。Mac `Intro/HomeSky.swift`、Windows `renderer/sky.js`（数・色・計算は同じ）。
   全画面で、カードの後ろに描く。コマ数は画面の更新速度に合わせる（起動の演出も同じ。鈴 AI からのコピーのうち、コマ数の上限だけ外した）。動きを減らす設定・ほかのアプリを使っているあいだ・起動の演出中は動かさない。
 
-## Mac 版の配布（2026-11-25 に .pkg 配布をやめ、各自ビルドに切り替え）
+## Mac 版の配布（0.6.1 から .pkg を再開。自分でビルドする方法も残す）
 
-- 一度 .pkg（`scripts/build-pkg.sh`・`.github/workflows/release-mac.yml`）で配ったが、署名・公証なしの .pkg は
-  利用者の Mac でうまくインストールできなかったため廃止した（ファイルも削除済み）。Release に .pkg は上げない。
-- Mac の利用者は README の「Mac 版の入れ方」どおり `git clone` → `./scripts/build-app.sh --install`。更新は `git pull` → 同じコマンド。
+- 2026-11-25 に .pkg をやめた（署名・公証なしではうまく入らない人がいた）が、2026-12-03 に、署名なしと分かったうえで配ると決めた。
+  ダウンロードした .pkg は macOS に止められるので、利用者は「プライバシーとセキュリティ → このまま開く」で入れる（README の方法 A）。
+- `scripts/build-pkg.sh`＋`packaging/macos/`（画面は鈴 Suzu のインストーラーと同じ流れ）。`.github/workflows/release-mac.yml` が version を上げた push で同じ Release に `.pkg` を足す。
+- 自分で更新する道：README の方法 B（`git clone` → `./scripts/build-app.sh --install`、更新は `git pull` → 同じコマンド）。
+  .pkg で入れたアプリも入れ替えられるよう、postinstall で持ち主をユーザーにし、build-app.sh は消せないときだけ sudo を使う。
+- **未確認**：実際にダウンロードした .pkg を別の Mac で入れること。
 - 版は Windows 版と共通で、`windows/package.json` の `version` が唯一の元（`build-app.sh` が Info.plist の
   `CFBundleShortVersionString` に入れる。`APP_VERSION` で上書き可）。.app は arm64 + x86_64 のユニバーサル（`ARCHS="arm64"` で片方だけ）。
 - アプリ側：`Sources/CampusHub/Services/AppUpdater.swift` は**お知らせだけ**。.app で起動したときだけ、起動10秒後と3時間ごとに
   GitHub API の releases を見て、今より新しい版のタグ（下書き・プレリリース以外）があれば（`UpdateCheck.pick`、テストあり）
-  画面上部の `UpdateBanner` に「新しいバージョン x が出ています」と「更新のしかた」（README.ja.md の `#mac-版` を開く）を出す。
+  画面上部の `UpdateBanner` に「インストーラーを開く」（その版の Release）と「自分で更新」（README.ja.md の `#mac-版`）を出す。
   ダウンロード・入れ替えはしない。README の見出し「#### Mac 版」を変えるときは `UpdateCheck.howToUpdateURL` も直すこと。
 - **未確認**：お知らせの表示。`APP_VERSION=0.3.5 ./scripts/build-app.sh --install` で古い版として入れ、起動10秒後にバナーが出て
-  「更新のしかた」で README が開くこと。
+  2つのボタンで Release と README が開くこと。
 
 ## Mac で確認が必要な変更（Windows 上で書いたもの）
 

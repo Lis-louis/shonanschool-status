@@ -2,9 +2,9 @@ import AppKit
 import Foundation
 
 // 新しい版のお知らせ（Mac 版）。
-// Mac 版はインストーラーを配らず、各自がソースからビルドする（scripts/build-app.sh --install）。
+// Mac 版の入れ方は2通り：Release のインストーラー（.pkg・Apple の署名なし）か、自分でビルド（scripts/build-app.sh --install）。
 // そのため自動で入れ替えはせず、GitHub の Releases（Lis-louis/shonanschool-status）に今より新しい版が出ていたら
-// 画面の上に知らせ、「更新のしかた」で README の手順（git pull → ビルドし直す）を開くだけにする。
+// 画面の上に知らせ、「インストーラーを開く」で Release のページ、「自分で更新」で README の手順を開くだけにする。
 // Windows 版（windows/src/main/updater.js）と同じく、起動10秒後と3時間ごとに確認する。
 // 送るのは GitHub への普通の問い合わせだけで、ID・パスワード・読み取った内容は送らない。
 
@@ -22,7 +22,11 @@ enum UpdateState: Equatable, Sendable {
 enum UpdateCheck {
     static let repository = "Lis-louis/shonanschool-status"
     static let releasesURL = URL(string: "https://api.github.com/repos/\(repository)/releases?per_page=15")!
-    /// 「更新のしかた」で開くページ（README の Mac 版のアップデート）
+    /// 「インストーラーを開く」で開くページ（その版の Release）
+    static func installerURL(_ version: String) -> URL {
+        URL(string: "https://github.com/\(repository)/releases/tag/v\(version)")!
+    }
+    /// 「自分で更新」で開くページ（README の Mac 版のアップデート）
     static let howToUpdateURL = URL(string: "https://github.com/\(repository)/blob/main/README.ja.md#mac-版")!
 
     struct Release: Decodable, Sendable {
@@ -125,7 +129,7 @@ final class AppUpdater {
             state = .available(version: v)
             if manual {
                 hiddenVersion = nil
-                store?.toast = "新しいバージョン \(v) が出ています。画面の上の「更新のしかた」を見てください"
+                store?.toast = "新しいバージョン \(v) が出ています。画面の上のボタンから更新できます"
             }
         } catch {
             store?.diag("アプリ", "アップデートの確認に失敗: \(String(describing: error).prefix(200))", ok: false)
@@ -134,7 +138,12 @@ final class AppUpdater {
         }
     }
 
-    /// 「更新のしかた」：README の手順をブラウザで開く
+    /// 「インストーラーを開く」：Release のページをブラウザで開く
+    func openInstaller(_ version: String) {
+        NSWorkspace.shared.open(UpdateCheck.installerURL(version))
+    }
+
+    /// 「自分で更新」：README の手順をブラウザで開く
     func openHowToUpdate() {
         NSWorkspace.shared.open(UpdateCheck.howToUpdateURL)
     }

@@ -338,6 +338,10 @@ import Testing
         #expect(UpdateCheck.pick(rs, current: "開発版") == nil)
     }
 
+    @Test func installerPageIsTheRelease() {
+        #expect(UpdateCheck.installerURL("0.6.1").absoluteString == "https://github.com/Lis-louis/shonanschool-status/releases/tag/v0.6.1")
+    }
+
     @Test func skipsDraftsAndPrereleases() {
         #expect(UpdateCheck.pick([release("v0.4.0", draft: true)], current: "0.3.6") == nil)
         #expect(UpdateCheck.pick([release("v0.4.0", pre: true)], current: "0.3.6") == nil)

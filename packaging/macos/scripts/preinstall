@@ -1,0 +1,4 @@
+#!/bin/sh
+# 上書きする前に、起動中のキャンパスハブを終了する
+/usr/bin/pkill -x CampusHub >/dev/null 2>&1 || true
+exit 0

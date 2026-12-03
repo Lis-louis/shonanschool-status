@@ -29,12 +29,12 @@
 
 ## インストール
 
-Windows は [Releases（最新版）](https://github.com/Lis-louis/shonanschool-status/releases/latest) からインストーラーをダウンロードしてください。Mac は、インストーラーを配っていないので、下の手順で自分の Mac でビルドして入れてください（コピーして貼り付けるだけです）。
+[Releases（最新版）](https://github.com/Lis-louis/shonanschool-status/releases/latest) からインストーラーをダウンロードしてください。Mac は、自分でビルドして入れることもできます。
 
 | OS | ファイル | 手順 |
 |---|---|---|
 | Windows | [Releases](https://github.com/Lis-louis/shonanschool-status/releases/latest) の `CampusHub-Setup-<バージョン>.exe` | 実行してセットアップの案内に従う（インストール先 → インストール）。自分のユーザー用にインストールするので管理者権限は不要。デスクトップとスタートメニューにショートカットができます |
-| macOS | なし（自分でビルド） | 下の「[Mac 版の入れ方](#mac-版の入れ方)」のとおり、ターミナルで 3 行実行する。「アプリケーション」に キャンパスハブ.app が入ります。Apple シリコン・Intel の両方で動きます |
+| macOS | `CampusHub-<バージョン>.pkg` | 開いて案内に従う（**最初に止められます**。下の「[Mac 版の入れ方](#mac-版の入れ方)」へ）。自分でビルドもできます。Apple シリコン・Intel の両方で動きます |
 
 アンインストール：Windows は **設定 → アプリ → インストールされているアプリ → キャンパスハブ → アンインストール**。macOS は「アプリケーション」の キャンパスハブ をゴミ箱へ。
 
@@ -42,7 +42,20 @@ Windows は [Releases（最新版）](https://github.com/Lis-louis/shonanschool-
 
 ### Mac 版の入れ方
 
-Mac 版はインストーラー（.pkg）を配っていません（署名・公証のないインストーラーは Mac にはじかれてうまく入らないため）。自分の Mac でビルドすると、警告なしでそのまま使えます。
+入れ方は 2 通りあります。どちらでも同じアプリが入ります。
+
+#### 方法 A：インストーラーで入れる（かんたん）
+
+1. [Releases（最新版）](https://github.com/Lis-louis/shonanschool-status/releases/latest) から `CampusHub-<バージョン>.pkg` をダウンロードして開く
+2. Apple の署名がないので、警告が出て止まります。警告を閉じる（「ゴミ箱に入れる」は押さない）
+3. **システム設定 → プライバシーとセキュリティ** を開き、下のほうの「**このまま開く**」を押す
+4. 案内に従って進める。終わるとキャンパスハブが開きます
+
+学校や会社が管理している Mac では、許可できないことがあります。うまく入らないときは方法 B を使ってください。
+
+#### 方法 B：自分でビルドして入れる
+
+ターミナルを使います。自分の Mac で作るので、警告は出ません。
 
 1. **ターミナル** を開きます（Finder →「アプリケーション」→「ユーティリティ」→「ターミナル」）。
 2. はじめてのときだけ、ビルドに使う道具を入れます。次を貼り付けて Return を押し、出てきた画面で「インストール」を押します（「already installed」と出たら、もう入っているので次へ）。
@@ -77,7 +90,10 @@ Windows 版（0.3.0 以降）は自動でアップデートします。
 
 #### Mac 版
 
-Mac 版は、新しいバージョンが出ると画面の上に「**新しいバージョン x.y.z が出ています［更新のしかた］**」と知らせます（起動したときと、その後 3 時間ごとに [Releases](https://github.com/Lis-louis/shonanschool-status/releases) を確認します）。自動では入れ替わらないので、ターミナルで次を実行してください。
+Mac 版は、新しいバージョンが出ると画面の上に知らせます（起動したときと、その後 3 時間ごとに [Releases](https://github.com/Lis-louis/shonanschool-status/releases) を確認します）。自動では入れ替わらないので、次のどちらかで更新してください。
+
+- **インストーラーで更新**：知らせの［インストーラーを開く］から新しい `.pkg` をダウンロードし、「[方法 A](#方法-aインストーラーで入れるかんたん)」と同じ手順で入れる（公開直後は `.pkg` がまだ無いことがあります。数分待ってください）
+- **自分で更新**：ターミナルで次を実行する（方法 A で入れた人は、先に「[方法 B](#方法-b自分でビルドして入れる)」の手順 1〜3 を行ってください）
 
 ```sh
 cd ~/shonanschool-status
@@ -166,14 +182,14 @@ swift run                          # 開発用に起動
 swift test                         # 単体テスト
 ```
 
-### インストーラーの作成（Windows 版）
+### インストーラーの作成
 
 | インストーラー | コマンド | できるもの |
 |---|---|---|
 | Windows `.exe` | `cd windows && npm run dist:win`（Windows で）<br>`./scripts/build-windows.sh`（Mac で） | `dist/windows/CampusHub-Setup-<バージョン>.exe` |
 
 - Windows の `.exe` は Mac 上でも作れます（`./scripts/build-windows.sh --run` で画面の確認、`--test` でテストだけ）。
-- Mac 版はインストーラーを作らず、`./scripts/build-app.sh --install` で各自が入れます（上の「[Mac 版の入れ方](#mac-版の入れ方)」）。
+- Mac 版の `.pkg` は `./scripts/build-pkg.sh`（Mac で）で `dist/CampusHub-<バージョン>.pkg` にできます（Apple の署名なし）。
 
 ### 新しいバージョンの配り方（Windows 版・Mac 版）
 
@@ -185,7 +201,7 @@ swift test                         # 単体テスト
 
 あとは GitHub Actions（`.github/workflows/release-windows.yml`）が、テスト → Windows 版インストーラーのビルド → [Releases](https://github.com/Lis-louis/shonanschool-status/releases) への公開（タグ `v<バージョン>`）まで自動で行います。Release に上がるのは `CampusHub-Setup-<バージョン>.exe`・`.exe.blockmap`・`latest.yml` です。
 
-公開されると、インストール済みの Windows 版に「再起動して更新」が出ます。Mac 版には「新しいバージョンが出ています」と出るので、各自が `git pull` してビルドし直します。
+公開されると、インストール済みの Windows 版に「再起動して更新」が出ます。Mac 版には「新しいバージョンが出ています」と出るので、各自がインストーラーか `git pull` で更新します。`.pkg` も自動で同じ Release に入ります（`.github/workflows/release-mac.yml`）。
 
 - `version` を上げずに push したときは何もしません（同じバージョンの Release にファイルがそろっているため）。
 - 進み具合は GitHub の **Actions** タブで見られます。手動で動かすときは Actions → 「Windows 版をリリース」→ **Run workflow**。途中で失敗したときも、これで足りないファイルを上げ直せます。
@@ -240,11 +256,11 @@ scripts/                  Mac 版 .app / Windows 版 .exe のビルドスクリ�
 
 | 項目 | 状態 |
 |---|---|
-| Mac 版（SwiftUI） | 完成（各自ビルド。新しいバージョンのお知らせあり） |
+| Mac 版（SwiftUI） | 完成（インストーラーか各自ビルド。新しいバージョンのお知らせあり） |
 | Windows 版（Electron） | 完成（インストーラー・自動アップデートあり） |
 | Moodle・Campus Square の自動ログインと読み取り | 完成 |
 | 大学メール（Gmail）の連携 | 0.4.0 で終了（以前の版が保存した Google の情報は、更新後の初回起動時に端末から消します） |
-| Mac 版インストーラー（.pkg）の配布 | やめた（署名・公証なしではうまく入らないため。各自ビルドに切り替え） |
+| Mac 版インストーラー（.pkg）の配布 | あり（Apple の署名なし。0.6.1 から再開） |
 
 ### 未確定・推定の値
 

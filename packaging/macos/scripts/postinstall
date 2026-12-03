@@ -1,0 +1,10 @@
+#!/bin/sh
+# インストールが終わったら、ログイン中のユーザーとしてキャンパスハブを開く（インストーラーは root で動くため）
+APP="/Applications/キャンパスハブ.app"
+USER_NAME=$(/usr/bin/stat -f%Su /dev/console 2>/dev/null)
+case "$USER_NAME" in ""|root|loginwindow|_mbsetupuser) exit 0 ;; esac
+USER_ID=$(/usr/bin/id -u "$USER_NAME" 2>/dev/null) || exit 0
+# 持ち主をそのユーザーにする（あとで build-app.sh --install でも入れ替えられるように）
+/usr/sbin/chown -R "$USER_NAME" "$APP" || true
+/bin/launchctl asuser "$USER_ID" /usr/bin/sudo -u "$USER_NAME" /usr/bin/open "$APP" >/dev/null 2>&1 || true
+exit 0

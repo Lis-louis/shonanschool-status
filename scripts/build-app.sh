@@ -55,6 +55,11 @@ echo "作成しました: $APP（版 ${APP_VERSION}・$(lipo -archs "$APP/Conten
 if [[ "${1:-}" == "--install" ]]; then
   DEST="/Applications/${NAME}.app"
   osascript -e "quit app \"${NAME}\"" >/dev/null 2>&1 || true
+  # インストーラー（.pkg）で入れたものは持ち主が違って消せないことがある
+  if [[ -d "$DEST" && ! -w "$DEST/Contents" ]]; then
+    echo "今のアプリを入れ替えるため、Mac のパスワードが必要です"
+    sudo rm -rf "$DEST"
+  fi
   rm -rf "$DEST"
   ditto "$APP" "$DEST"
   # Finder・ドックのアイコンを更新

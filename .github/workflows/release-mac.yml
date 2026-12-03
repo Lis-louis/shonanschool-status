@@ -1,0 +1,92 @@
+# Mac 版のインストーラー（CampusHub-<version>.pkg）を作り、Windows 版と同じ Release に上げる。
+#
+# windows/package.json の "version" を上げて main に push すると動く。同じ版の .pkg がもうあれば何もしない。
+# Apple の署名・公証はしていない（利用者は「このまま開く」を押して入れる）。
+# 途中で失敗したときは Actions →「Mac 版をリリース」→ Run workflow で上げ直せる。
+name: Mac 版をリリース
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'windows/package.json'
+      - '.github/workflows/release-mac.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-mac
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      skip: ${{ steps.ver.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(node -p "require('./windows/package.json').version")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "v$v" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' 2>/dev/null | grep -qx "CampusHub-$v.pkg"; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: version
+    if: needs.version.outputs.skip == 'false'
+    # Mac の機械は割り当てられずに打ち切られることがあるので、2 種類で同時に作り、どちらかできれば公開する（鈴 Suzu と同じ）
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: テスト
+        run: swift test
+      - name: ビルド
+        run: ./scripts/build-pkg.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pkg-${{ matrix.os }}
+          path: dist/CampusHub-*.pkg
+          if-no-files-found: error
+
+  release:
+    needs: [version, build]
+    if: always() && needs.version.outputs.skip == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pkg-*
+          path: pkg
+      - name: Release に上げる
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          pkg=$(find pkg -name "CampusHub-$V.pkg" | sort | head -1)
+          [ -n "$pkg" ] || { echo "::error::どちらの Mac でも .pkg を作れませんでした"; exit 1; }
+          # Windows 版が同時に Release を作ることがあるので、作れなければ（もうあれば）上げるだけにする
+          if ! gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "v$V" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v$V" --generate-notes \
+              || gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null
+          fi
+          gh release upload "v$V" "$pkg" --clobber --repo "$GITHUB_REPOSITORY"
