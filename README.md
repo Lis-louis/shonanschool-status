@@ -2,7 +2,7 @@
   <img src="packaging/AppIcon-1024.png" width="128" alt="CampusHub icon">
 </p>
 
-<h1 align="center">CampusHub — Moodle, Campus Square and university mail in one place</h1>
+<h1 align="center">CampusHub — Moodle and Campus Square in one place</h1>
 
 <p align="center">
   <b>English</b> | <a href="README.ja.md">日本語</a>
@@ -10,7 +10,7 @@
 
 <p align="center">
   A Mac / Windows app for Shonan Institute of Technology that brings Moodle assignments and deadlines,<br>
-  the Campus Square timetable and cancellations, and your university mail together on one screen.<br>
+  and the Campus Square timetable and cancellations together on one screen.<br>
   It shares its colors and components with "Suzu" and uses Suzu's artwork.
 </p>
 
@@ -18,10 +18,9 @@
 
 ## Features
 
-- **Everything on one screen**: today's classes, your to-dos (unfinished Moodle assignments + mail that needs action), announcements, and university mail on the Home screen.
-- **Calendar**: a month view showing your weekly timetable, Moodle events, deadlines, and due dates found in mail, day by day.
+- **Everything on one screen**: today's classes, your to-dos (unfinished Moodle assignments), and announcements on the Home screen.
+- **Calendar**: a month view showing your weekly timetable, Moodle events, and deadlines, day by day.
 - **Automatic sign-in**: fills your saved ID and password into the official sign-in pages. It never builds or imitates a sign-in page of its own.
-- **Automatic mail sorting**: reads Gmail (read-only) and sorts it into "action needed / deadlines", "cancellations / class changes", "exams / reports", "Moodle notifications", "events", and "announcements". It also detects reminder words and due dates, and shows why each mail was sorted where it is.
 - **In-app browser**: download course materials and upload assignment files. Links outside the university's domain open in your default browser.
 - **Built for each OS**: SwiftUI on Mac, Electron on Windows (`windows/`). Same screens, same way of reading pages.
 - **Safety first**: passwords are stored only in the OS's secure storage (Keychain / DPAPI). Nothing read from the sites is written to disk.
@@ -98,27 +97,25 @@ To check right away, use **Settings → App → Check for updates** (or the menu
 ## First-time setup
 
 1. Save your student ID and password in **Settings → Sign-in**, then press **Refresh**.
-2. To see university mail too, set up the Google connection as described in [Connecting Gmail](#connecting-gmail).
-3. To just look at the screens, use **Settings → Show sample data**.
+2. To just look at the screens, use **Settings → Show sample data**.
 
 ## Screens
 
 | Screen | What it shows |
 |---|---|
-| Home | Today's classes (click one to open its Moodle course, or search Moodle for it if no course matches) / **To-dos** = unfinished Moodle assignments + mail that needs action (only what is due within 7 days, since classes are weekly; nothing that has not opened yet; work posted early because next week's class is cancelled is still shown) / announcements / mail from the university |
-| Calendar | Month view of the weekly timetable, Moodle events, deadlines, and due dates found in mail |
+| Home | Today's classes (click one to open its Moodle course, or search Moodle for it if no course matches) / **To-dos** = unfinished Moodle assignments (only what is due within 7 days, since classes are weekly; nothing that has not opened yet; work posted early because next week's class is cancelled is still shown) / announcements |
+| Calendar | Month view of the weekly timetable, Moodle events, and deadlines |
 | Moodle | **Summary**: assignments and deadlines, notifications (those about work you have already submitted are folded away), courses (with progress; hide courses you no longer take with "Hide" and bring them back from "Hidden courses"). **Browser**: the official site inside the app |
 | Campus Square | **Summary**: timetable by weekday, cancellations / make-up classes, portal announcements. **Browser**: the official site |
-| Mail | Reads Gmail (read-only) and sorts it by content |
-| Settings | Sign-in, Gmail connection, automatic sign-in, URLs, what to show, notifications, sample data, app version and update check, **connection diagnostics** |
+| Settings | Sign-in, automatic sign-in, URLs, what to show, notifications, sample data, app version and update check, **connection diagnostics** |
 
 ### Shortcuts
 
 | Action | Result |
 |---|---|
 | Ctrl+R (Windows) / ⌘R (Mac) | Refresh |
-| Ctrl+1–6 (Windows) / ⌘1–6 (Mac) | Switch to Home, Calendar, Moodle, Campus Square, Mail, Settings |
-| `CampusHub.exe --section calendar` (Windows)<br>`open -a キャンパスハブ --args --section calendar` (Mac) | Open on a given screen (`home` / `calendar` / `moodle` / `campusSquare` / `mail` / `settings`) |
+| Ctrl+1–5 (Windows) / ⌘1–5 (Mac) | Switch to Home, Calendar, Moodle, Campus Square, Settings |
+| `CampusHub.exe --section calendar` (Windows)<br>`open -a キャンパスハブ --args --section calendar` (Mac) | Open on a given screen (`home` / `calendar` / `moodle` / `campusSquare` / `settings`) |
 
 ## How it works
 
@@ -140,21 +137,6 @@ To check right away, use **Settings → App → Check for updates** (or the menu
 - The app update check connects only to GitHub (github.com, api.github.com, and GitHub's download host) and sends nothing beyond what an ordinary download does (never your ID, password, or anything the app has read).
 
 > Check for yourself whether your university's terms of use and information policies allow automatic sign-in and reading pages this way.
-
-## Connecting Gmail
-
-Google doesn't allow signing in through a browser embedded in an app, so CampusHub uses Google's official OAuth (sign-in happens in your default browser) and the Gmail API (read-only). You need to set this up once:
-
-1. Create a new project in the [Google Cloud Console](https://console.cloud.google.com/) (a personal Google account is fine).
-2. Under **APIs & Services → Library**, enable the **Gmail API**.
-3. Create an **OAuth consent screen** (type: External, publishing status: Testing). **Add your university email address as a test user.**
-4. Under **Credentials → Create credentials → OAuth client ID**, create one of type **Desktop app**.
-5. In CampusHub, enter the client ID and secret in **Settings → Mail (Gmail)** and save.
-6. Click **Sign in with Google**, choose your university account in the browser, and allow read access.
-
-- If your university's administrators restrict third-party apps, step 6 shows "Access blocked". Ask your university (e.g. its IT center) in that case.
-- Only the subject, sender, date, and the first part of the body (snippet) are fetched, and they are not saved. The refresh token and secret go into the same secure storage as your password.
-- Sorting uses fixed keywords and date formats (Mac: `Sources/CampusHub/Services/MailClassifier.swift`).
 
 ## Build and run
 
@@ -210,7 +192,7 @@ Once it is published, installed Windows copies show "Restart to update". The Mac
 
 ## Troubleshooting
 
-**Settings → Connection diagnostics** and the diagnostics log show where loading stopped (host and path of the opened page, item counts, errors). Your ID, password, mail, and class contents are never written there.
+**Settings → Connection diagnostics** and the diagnostics log show where loading stopped (host and path of the opened page, item counts, errors). Your ID, password, and class contents are never written there.
 
 - Mac: `~/Library/Logs/CampusHub/diagnostics.log` (menu **View → Open diagnostics log folder** / **表示 → 診断ログのフォルダを開く**)
 - Windows: `%APPDATA%\キャンパスハブ\logs\diagnostics.log` (menu **File → Open diagnostics log folder**)
@@ -234,7 +216,7 @@ Sources/CampusHub/        Mac version (SwiftUI)
 ├─ App.swift              launch, sidebar, overall layout
 ├─ Config/                per-university defaults
 ├─ Models/                settings, data types, URL validation
-├─ Services/              Keychain, notifications, Gmail, mail sorting, sample data
+├─ Services/              Keychain, notifications, date reading, sample data
 ├─ Store/                 state and loading flow
 ├─ Theme/                 Suzu theme (colors, cards, faces, background)
 ├─ Web/                   automatic sign-in, hidden WebView, in-app browser, page scripts
@@ -242,7 +224,7 @@ Sources/CampusHub/        Mac version (SwiftUI)
 └─ Resources/Appearance/  Suzu's artwork
 Tests/CampusHubTests/     tests for URL validation, Moodle response parsing, timetable, etc.
 windows/                  Windows version (Electron)
-├─ src/main/              sign-in, reading, Gmail, storage (main process)
+├─ src/main/              sign-in, reading, storage (main process)
 ├─ src/renderer/          screens
 ├─ src/preload.js         bridge between the screens and the main process
 └─ test/                  unit tests (npm test)
@@ -259,7 +241,7 @@ scripts/                  build scripts for the Mac .app and Windows .exe
 | Mac version (SwiftUI) | Done (build it yourself; notifies you of new versions) |
 | Windows version (Electron) | Done (installer and automatic updates) |
 | Moodle / Campus Square sign-in and reading | Done |
-| Gmail connection and sorting | Done |
+| University mail (Gmail) connection | Ended in 0.4.0 (Google data saved by earlier versions is deleted from the device on first launch after updating) |
 | Distributing the Mac installer (.pkg) | Dropped (unsigned, unnotarized installers don't install reliably; switched to building it yourself) |
 
 ### Unconfirmed and estimated values
@@ -272,7 +254,6 @@ scripts/                  build scripts for the Mac .app and Windows .exe
 | Cancellations / make-up classes | `_flowId=KHW0001100-flow` | Confirmed (page "休講補講参照"; read in list format for the next 5 weeks) |
 | Grades / syllabus | `SIW0001300-flow` / `SYW0001000-flow` | **Estimated** |
 | Attendance | `https://syusseki.shonan-it.ac.jp/campusaa/` | From a link on the sign-in page |
-| University mail | Google Workspace (Gmail) | Confirmed via DNS (MX records) |
 
 If an estimated page is wrong: open the correct page in Campus Square's **Browser**, then use **…** at the top right → "このページを『時間割』に設定" (set this page as the timetable).
 

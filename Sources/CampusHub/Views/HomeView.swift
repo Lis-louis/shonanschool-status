@@ -13,7 +13,6 @@ struct HomeView: View {
                 if store.prefs.showTodayClasses { todayClasses }
                 if store.prefs.showDeadlines { todo }
                 if store.prefs.showNotices { notices }
-                if store.prefs.showMail { mail }
                 if let updated = store.lastUpdated {
                     Text("最終更新 " + updated.formatted(.dateTime.hour().minute().locale(jaLocale)))
                         .font(.caption).foregroundStyle(p.subtle).frame(maxWidth: .infinity)
@@ -81,10 +80,10 @@ struct HomeView: View {
 
     private var todo: some View {
         Group {
-            // Windows 版と同じ：どちらかが読み込み中で、まだ1件も無いときだけ「読み込み中」
-            if (store.moodle.isLoading || store.mail.isLoading) && store.todos().isEmpty {
+            // Windows 版と同じ：読み込み中で、まだ1件も無いときだけ「読み込み中」
+            if store.moodle.isLoading && store.todos().isEmpty {
                 Card(title: "やること（まだできていないこと）", symbol: "checklist") {
-                    StatusMessage(kind: .loading, message: "Moodleとメールから読み込み中…")
+                    StatusMessage(kind: .loading, message: "Moodleから読み込み中…")
                 }
             } else {
                 VStack(spacing: 8) {
@@ -131,22 +130,6 @@ struct HomeView: View {
                     Button("Campus Squareのお知らせを見る") { store.selection = .campusSquare; store.campusMode = .summary }
                         .buttonStyle(SoftButtonStyle())
                 }
-            }
-        }
-    }
-
-    private var mail: some View {
-        Card(title: "大学メール", symbol: "envelope", trailing: store.mail.value.map { "未読 \($0.unreadCount)" }) {
-            StateContent(state: store.mail, service: nil,
-                         notConfigured: AnyView(StatusMessage(kind: .notConfigured, message: store.mail.notConfiguredMessage ?? "", settings: true))) { snap in
-                let school = snap.messages.filter { $0.isFromSchool && ($0.unread || $0.category == .action || $0.category == .classChange) }
-                if school.isEmpty {
-                    StatusMessage(kind: .info, message: "大学からの未読・要対応メールはありません。")
-                } else {
-                    Text("学校から届いていること").font(.system(.subheadline, design: .rounded).weight(.semibold)).foregroundStyle(p.ink)
-                    ForEach(school.prefix(4)) { MailRow(mail: $0) }
-                }
-                Button("メールをすべて見る") { store.selection = .mail }.buttonStyle(SoftButtonStyle())
             }
         }
     }

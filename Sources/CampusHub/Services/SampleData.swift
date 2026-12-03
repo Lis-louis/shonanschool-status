@@ -47,25 +47,4 @@ enum SampleData {
             warnings: []
         )
     }
-
-    static func mail(trustedDomain: String, now: Date = .now) -> MailSnapshot {
-        let cal = Calendar.current
-        let due = cal.date(byAdding: .day, value: 4, to: now)!
-        let md = "\(cal.component(.month, from: due))月\(cal.component(.day, from: due))日"
-        let raw: [(String, String, String, String, Double, Bool)] = [
-            ("学生課", "gakusei@\(trustedDomain)", "【重要】奨学金継続手続きのお願い（サンプル）", "継続願の提出期限は\(md)17時までです。必ず手続きしてください。", -3, true),
-            ("教務課", "kyomu@\(trustedDomain)", "【督促】履修登録が未完了の方へ（サンプル）", "履修登録がまだ完了していません。至急登録してください。", -20, true),
-            ("教務課", "kyomu@\(trustedDomain)", "休講のお知らせ：サンプル講義E（サンプル）", "12月2日3限のサンプル講義Eは休講です。補講日は後日連絡します。", -30, false),
-            ("Moodle", "noreply@moodle2026.\(trustedDomain)", "サンプル講義A: 新しいフォーラム投稿（サンプル）", "第5回の資料をアップロードしました。", -50, false),
-            ("キャリアセンター", "career@\(trustedDomain)", "就職ガイダンス開催のご案内（サンプル）", "来週水曜日に就職ガイダンスを開催します。", -70, false),
-            ("Example Shop", "news@shop.example", "セールのお知らせ（サンプル）", "今だけ20%オフ", -90, false),
-        ]
-        let messages = raw.enumerated().map { i, r in
-            var m = MailMessage(id: "s\(i)", threadId: "s\(i)", subject: r.2, from: r.0, fromAddress: r.1,
-                                date: now.addingTimeInterval(r.4 * 3600), snippet: r.3, unread: r.5)
-            MailClassifier.classify(&m, trustedDomain: trustedDomain, now: now)
-            return m
-        }
-        return MailSnapshot(email: "student@\(trustedDomain)", messages: messages, unreadCount: 2)
-    }
 }

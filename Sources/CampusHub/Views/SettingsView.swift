@@ -23,8 +23,6 @@ struct SettingsView: View {
                 .font(.caption).foregroundStyle(p.subtle).fixedSize(horizontal: false, vertical: true)
             }
 
-            GmailSettings()
-
             Card(title: "ログインの動き", symbol: "wand.and.stars") {
                 Toggle("自動でログインする", isOn: $store.prefs.autoLogin)
                 Toggle("大学のページに鈴テーマの配色を重ねる（再起動で反映）", isOn: $store.prefs.themeOfficialPages)
@@ -52,7 +50,6 @@ struct SettingsView: View {
                 Toggle("今日の授業", isOn: $store.prefs.showTodayClasses)
                 Toggle("課題・締切", isOn: $store.prefs.showDeadlines)
                 Toggle("お知らせ", isOn: $store.prefs.showNotices)
-                Toggle("メール", isOn: $store.prefs.showMail)
                 Picker("締切の表示期間", selection: $store.prefs.deadlineWindowDays) {
                     Text("7日").tag(7); Text("14日").tag(14); Text("30日").tag(30)
                 }
@@ -162,67 +159,6 @@ private struct CredentialEditor: View {
     }
 }
 
-private struct GmailSettings: View {
-    @Environment(AppStore.self) private var store
-    @Environment(\.palette) private var p
-    @State private var clientID = ""
-    @State private var secret = ""
-    @State private var error: String?
-    @State private var showGuide = false
-
-    var body: some View {
-        @Bindable var store = store
-        Card(title: "メール（Gmail）", symbol: "envelope.badge") {
-            HStack {
-                Text("状態").foregroundStyle(p.subtle)
-                Spacer()
-                if store.googleSignedIn { Chip(text: "連携中", symbol: "checkmark.seal.fill", color: .green) }
-                else if store.googleClientReady { Chip(text: "ログイン待ち", color: p.warn) }
-                else { Chip(text: "未設定", color: p.subtle) }
-            }
-            Field(title: "大学のメールアドレス（ログイン時の候補）", text: $store.config.mail.address, isURL: false)
-
-            if !store.googleClientReady || showGuide {
-                Text("① Google Cloud で OAuth クライアント（デスクトップアプリ）を作り、IDとシークレットを入れてください。")
-                    .font(.caption).foregroundStyle(p.subtle).fixedSize(horizontal: false, vertical: true)
-                TextField("クライアントID（….apps.googleusercontent.com）", text: $clientID).autocorrectionDisabled().softField()
-                SecureField("クライアントシークレット", text: $secret).softField()
-                HStack {
-                    Button("保存") {
-                        error = store.saveGoogleClient(id: clientID, secret: secret)
-                        if error == nil { clientID = ""; secret = ""; showGuide = false }
-                    }.buttonStyle(PrimaryButtonStyle()).disabled(clientID.isEmpty || secret.isEmpty)
-                    Button("作り方を見る") { NSWorkspace.shared.open(URL(string: "https://console.cloud.google.com/apis/credentials")!) }
-                        .buttonStyle(SoftButtonStyle())
-                }
-                if let error { Text(error).font(.caption).foregroundStyle(p.alert) }
-            } else {
-                HStack {
-                    Text("クライアントID").font(.caption).foregroundStyle(p.subtle)
-                    Text(store.config.mail.googleClientID).font(.caption.monospaced()).lineLimit(1).truncationMode(.middle)
-                    Button("変更") { showGuide = true }.buttonStyle(SoftButtonStyle())
-                }
-            }
-
-            HStack {
-                if store.googleSignedIn {
-                    Button("連携を解除", role: .destructive) { Task { await store.signOutGoogle() } }.buttonStyle(PrimaryButtonStyle(destructive: true))
-                } else {
-                    Button { Task { await store.signInGoogle() } } label: {
-                        HStack { if store.googleBusy { ProgressView().controlSize(.small) }; Text(store.googleBusy ? "ブラウザでログインしてください…" : "② Googleでログイン") }
-                    }
-                    .buttonStyle(PrimaryButtonStyle()).disabled(!store.googleClientReady || store.googleBusy)
-                }
-            }
-            Field(title: "取得するメールの条件（Gmailの検索と同じ書き方）", text: $store.config.mail.searchQuery, isURL: false)
-            Text("""
-            読み取り専用（gmail.readonly）で、件名・差出人・日時・冒頭の一部だけを取得します。\
-            取得した内容は保存しません。ログインはGoogleの公式ページ（既定のブラウザ）で行い、アプリはGoogleのパスワードを扱いません。
-            """).font(.caption).foregroundStyle(p.subtle).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-}
-
 private struct DiagnosticsCard: View {
     @Environment(AppStore.self) private var store
     @Environment(\.palette) private var p
@@ -231,7 +167,7 @@ private struct DiagnosticsCard: View {
     var body: some View {
         let entries = store.diagnostics.suffix(expanded ? 200 : 25)
         Card(title: "接続の診断", symbol: "stethoscope", trailing: "\(store.diagnostics.count)件") {
-            Text("うまく読み込めないときは、ここに「どこで止まったか」が出ます。ID・パスワード・メール本文は記録しません。")
+            Text("うまく読み込めないときは、ここに「どこで止まったか」が出ます。ID・パスワードは記録しません。")
                 .font(.caption).foregroundStyle(p.subtle).fixedSize(horizontal: false, vertical: true)
             if entries.isEmpty {
                 StatusMessage(kind: .info, message: "まだ記録はありません。「更新」を押してください。")

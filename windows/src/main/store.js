@@ -6,9 +6,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { app, Notification } = require('electron');
 const { DEFAULT_CONFIG, DEFAULT_PREFS, mergeDefaults, SafeURL, Urls, serviceLabel } = require('./config');
-const { CredentialStore, GoogleSecrets, Secrets } = require('./secrets');
+const { CredentialStore, deleteLegacyGoogleSecrets, Secrets } = require('./secrets');
 const { HeadlessSession, WebError, clearAllSessions, sleep } = require('./web');
-const { GoogleAuth, GoogleAuthError, GmailClient } = require('./google');
 const Parsers = require('./parsers');
 const Scripts = require('./scripts');
 const Sample = require('./sample');
@@ -50,7 +49,6 @@ class AppStore {
 
     this.moodle = loading();
     this.campus = loading();
-    this.mail = loading();
     this.lastUpdated = null;
     /** アプリの自動更新（updater.js が書き換える）: null | { status: 'downloading' | 'ready', version, percent } */
     this.update = null;
@@ -58,26 +56,37 @@ class AppStore {
     this.toast = null;
     this.diagnostics = [];
     this.campusMenu = [];
-    this.googleBusy = false;
     this.monthItems = {};
     this.monthErrors = {};
     this.monthLoading = new Set();
 
     this.sessions = {};
-    this.google = new GoogleAuth();
     this.browsers = {};
     this.listeners = new Set();
     this.emitTimer = null;
     this.notifyTimer = null;
     this.scheduled = [];
     this.refreshSecrets();
+    this.mailDataRemoved = saved.mailDataRemoved === true;
+    this.removeMailData();
+  }
+
+  /** メール連携は 0.4.0 で廃止した。以前の版が保存した Google の情報と設定を、一度だけ消す */
+  removeMailData() {
+    if (this.mailDataRemoved) return;
+    try {
+      deleteLegacyGoogleSecrets();
+      this.mailDataRemoved = true;
+      this.save(); // メールの項目は mergeDefaults で除かれているので、保存し直すと settings.json からも消える
+    } catch (e) {
+      this.mailDataRemoved = false;
+      this.diag('全体', '以前のメール連携の情報を消せませんでした（次の起動でもう一度試します）', false);
+    }
   }
 
   /** 保存済みかどうか（復号は保存・削除のときだけ行い、結果を覚えておく） */
   refreshSecrets() {
     this.savedUsername = { moodle: CredentialStore.read('moodle')?.username ?? null, campus: CredentialStore.read('campus')?.username ?? null };
-    this.hasRefreshToken = GoogleSecrets.read('refreshToken') != null;
-    this.hasClientSecret = GoogleSecrets.read('clientSecret') != null;
   }
 
   // MARK: - 画面への通知
@@ -98,11 +107,10 @@ class AppStore {
     for (const [k, b] of Object.entries(this.browsers)) browsers[k] = b.info();
     return {
       config: this.config, prefs: this.prefs, doneIDs: [...this.doneIDs], hiddenCourses: [...this.hiddenCourses],
-      moodle: this.moodle, campus: this.campus, mail: this.mail,
+      moodle: this.moodle, campus: this.campus,
       lastUpdated: this.lastUpdated, isRefreshing: this.isRefreshing, toast: this.toast,
       diagnostics: this.diagnostics, campusMenu: this.campusMenu,
       savedUsername: this.savedUsername,
-      googleSignedIn: this.googleSignedIn, googleClientReady: this.googleClientReady, googleBusy: this.googleBusy,
       monthItems: this.monthItems, monthErrors: this.monthErrors, monthLoading: [...this.monthLoading],
       browsers, encryptionAvailable: Secrets.available(), diagPath: DiagFile.path,
       update: this.update, appVersion: app.getVersion(),
@@ -117,7 +125,7 @@ class AppStore {
   save() {
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      fs.writeFileSync(this.file + '.tmp', JSON.stringify({ config: this.config, prefs: this.prefs, doneIDs: [...this.doneIDs], hiddenCourses: [...this.hiddenCourses] }, null, 2));
+      fs.writeFileSync(this.file + '.tmp', JSON.stringify({ config: this.config, prefs: this.prefs, doneIDs: [...this.doneIDs], hiddenCourses: [...this.hiddenCourses], mailDataRemoved: this.mailDataRemoved }, null, 2));
       fs.renameSync(this.file + '.tmp', this.file);
     } catch (e) {
       this.diag('全体', `設定を保存できませんでした: ${e.message}`, false);
@@ -160,11 +168,7 @@ class AppStore {
   }
 
   resetConfig() {
-    const mail = this.config.mail;
     this.config = structuredClone(DEFAULT_CONFIG);
-    this.config.mail.address = mail.address;
-    this.config.mail.googleClientID = mail.googleClientID;
-    this.config.mail.searchQuery = mail.searchQuery;
     this.save();
     this.setToast('URLを初期値に戻しました');
   }
@@ -207,54 +211,6 @@ class AppStore {
     this.sessions = {};
     this.setToast('ログイン状態（Cookie）を消去しました');
     await this.refresh();
-  }
-
-  // MARK: - Google
-
-  get googleSignedIn() { return this.hasRefreshToken; }
-  get googleClientReady() { return !!this.config.mail.googleClientID && this.hasClientSecret; }
-
-  saveGoogleClient(id, secret) {
-    const i = String(id ?? '').trim(), s = String(secret ?? '').trim();
-    if (!i.endsWith('.apps.googleusercontent.com')) return 'クライアントIDは「….apps.googleusercontent.com」の形です。';
-    if (!s) return 'クライアントシークレットを入力してください。';
-    if (!GoogleSecrets.save('clientSecret', s)) return 'このPCでは暗号化した保存が使えません。';
-    this.refreshSecrets();
-    this.config.mail.googleClientID = i;
-    this.save();
-    this.setToast('Googleのクライアント情報を保存しました');
-    return null;
-  }
-
-  async signInGoogle() {
-    if (this.googleBusy) return;
-    this.googleBusy = true;
-    this.emit();
-    try {
-      this.diag('メール', 'ブラウザでGoogleのログインを開きました');
-      await this.google.signIn(this.config.mail.googleClientID, this.config.mail.address);
-      this.refreshSecrets();
-      this.diag('メール', 'Googleとの連携が完了しました');
-      this.setToast('Googleと連携しました');
-      this.mail = loading();
-      this.emit();
-      this.mail = await this.fetchMail();
-    } catch (e) {
-      this.diag('メール', `Googleのログインに失敗: ${e.message}`, false);
-      this.setToast(e.message);
-    } finally {
-      this.googleBusy = false;
-      this.emit();
-    }
-  }
-
-  cancelGoogle() { this.google.cancel(); }
-
-  signOutGoogle() {
-    this.google.signOut();
-    this.refreshSecrets();
-    this.mail = notConfigured('Googleとの連携を解除しました。');
-    this.setToast('Googleとの連携を解除しました');
   }
 
   // MARK: - やること
@@ -312,20 +268,16 @@ class AppStore {
       if (this.prefs.useSampleData) {
         this.moodle = loaded(Sample.moodle());
         this.campus = loaded(Sample.campus());
-        this.mail = loaded(Sample.mail(this.config.trustedDomain));
         this.lastUpdated = Date.now();
         return;
       }
       this.diag('全体', '更新を開始しました');
       this.moodle = loading();
       this.campus = loading();
-      // 未連携ならすぐに案内を出す（他の読み込みを待たない）
-      this.mail = this.googleSignedIn ? loading() : await this.fetchMail();
       this.emit();
       const m = this.fetchMoodle().then(v => { this.moodle = v; this.emit(); });
       const c = this.fetchCampus().then(v => { this.campus = v; this.emit(); });
-      const g = this.fetchMail().then(v => { this.mail = v; this.emit(); });
-      await Promise.all([m, c, g]);
+      await Promise.all([m, c]);
       this.monthItems = {};
       this.lastUpdated = Date.now();
       const now = new Date();
@@ -369,7 +321,7 @@ class AppStore {
     }
   }
 
-  /** 課題・アンケートのページを開いて提出状況を確かめ、外部フォームは Gmail の控えメールと照合する。
+  /** 課題・アンケートのページを開いて提出状況を確かめる。
    *  通知（「提出期限 …: 第7回課題」など）も、リンク先が課題などのページなら同じように確かめる */
   async checkSubmissions(snap, s, log) {
     const targets = snap.deadlines.filter(d => d.url).slice(0, 60);
@@ -386,7 +338,7 @@ class AppStore {
       if (!Array.isArray(results)) { log('提出状況の確認: 結果を読めませんでした', false); return; }
       const byURL = new Map();
       for (const r of results) if (!byURL.has(r.url)) byURL.set(r.url, r);
-      const valid = ['unknown', 'submitted', 'notSubmitted', 'notOpenYet', 'form', 'formReceipt'];
+      const valid = ['unknown', 'submitted', 'notSubmitted', 'notOpenYet', 'form'];
       for (const d of snap.deadlines) {
         const r = d.url && byURL.get(d.url);
         if (!r) continue;
@@ -425,7 +377,6 @@ class AppStore {
     const gen = (this.formScanGen = (this.formScanGen ?? 0) + 1);
     try {
       await this.findCourseForms(snap, s, log);
-      if (gen === this.formScanGen) await this.checkFormReceipts(snap, log);
     } catch (e) {
       log(`フォームの確認に失敗: ${e.message}`, false);
     } finally {
@@ -459,25 +410,6 @@ class AppStore {
     } catch (e) {
       log(`コースのページからフォームを探せませんでした: ${e.message}`, false);
     }
-  }
-
-  /** 外部フォーム：Gmail に Google フォームの控え（回答のコピー）があれば回答済みとみなす */
-  async checkFormReceipts(snap, log) {
-    const noticeTargets = snap.notices.filter(n => n.url && Parsers.isActivityURL(n.url));
-    const forms = [...snap.deadlines, ...(snap.forms ?? [])].filter(d => d.status === 'form');
-    if (!forms.length || !this.googleSignedIn) return;
-    try {
-      const token = await this.google.validAccessToken(this.config.mail.googleClientID);
-      const receipts = await new GmailClient(token).formReceipts();
-      let matched = 0;
-      for (const d of forms) if (Parsers.hasReceipt(d, receipts)) { d.status = 'formReceipt'; matched++; }
-      log(`フォームの控えメール ${receipts.length}通と照合: ${matched}/${forms.length}件が回答済み`, true);
-    } catch (e) {
-      log(`フォームの控えメールを確認できませんでした: ${e.message}`, false);
-    }
-    // 同じ課題の締切が「控えメールあり」になったら、その通知も回答済みにする
-    const byDeadline = new Map(snap.deadlines.filter(d => d.url).map(d => [d.url, d.status]));
-    for (const n of noticeTargets) if (byDeadline.get(n.url) === 'formReceipt') n.status = 'formReceipt';
   }
 
   async fetchCampus() {
@@ -537,25 +469,6 @@ class AppStore {
     } catch (e) {
       if (e instanceof WebError && e.kind === 'needsLogin') return notConfigured(e.message);
       log(e.message, false);
-      return failed(e.message);
-    }
-  }
-
-  async fetchMail() {
-    if (!this.googleSignedIn) {
-      return notConfigured(this.googleClientReady
-        ? 'Googleと連携していません。設定 → メール →「Googleでログイン」を押してください。'
-        : 'メールを読み込むには、設定 → メール でGoogleとの連携を設定してください。');
-    }
-    try {
-      const token = await this.google.validAccessToken(this.config.mail.googleClientID);
-      const r = await new GmailClient(token).fetch(this.config.mail.searchQuery);
-      const messages = r.messages.map(m => Parsers.convertGmail(m, this.config.trustedDomain)).sort((a, b) => b.date - a.date);
-      this.diag('メール', `${messages.length}通を取得（未読 ${r.unread}）`);
-      return loaded({ email: r.email, messages, unreadCount: r.unread });
-    } catch (e) {
-      if (e instanceof GoogleAuthError && e.kind === 'notSignedIn') { this.refreshSecrets(); return notConfigured(e.message); }
-      this.diag('メール', e.message, false);
       return failed(e.message);
     }
   }

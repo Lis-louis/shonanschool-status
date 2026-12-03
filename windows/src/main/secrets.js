@@ -1,8 +1,8 @@
 'use strict';
-// ID・パスワード・Google のトークンを暗号化して保存する。
+// ID・パスワードを暗号化して保存する。
 // - Windows では DPAPI（このWindowsユーザーでログオン中だけ復号できる）、Mac で開発中はキーチェーンの鍵で暗号化される（Electron safeStorage）
 // - 保存先: %APPDATA%\キャンパスハブ\secrets.json（中身は暗号文だけ）
-// - 画面やログには出さない。使うのは公式ログインページの入力欄へ入れるときと、Google のトークン更新のときだけ
+// - 画面やログには出さない。使うのは公式ログインページの入力欄へ入れるときだけ
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -54,11 +54,9 @@ const CredentialStore = {
   delete(service) { Secrets.delete(`cred.${service}`); },
 };
 
-/** Google のクライアントシークレット・リフレッシュトークン */
-const GoogleSecrets = {
-  save: (key, v) => Secrets.save(`google.${key}`, v),
-  read: key => Secrets.read(`google.${key}`),
-  delete: key => Secrets.delete(`google.${key}`),
-};
+/** 0.3.x までのメール連携が保存した Google の情報（クライアントシークレット・リフレッシュトークン）を消す */
+function deleteLegacyGoogleSecrets() {
+  for (const k of ['google.clientSecret', 'google.refreshToken']) Secrets.delete(k);
+}
 
-module.exports = { Secrets, CredentialStore, GoogleSecrets };
+module.exports = { Secrets, CredentialStore, deleteLegacyGoogleSecrets };

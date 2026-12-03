@@ -49,8 +49,6 @@ enum SubmissionStatus: String, Sendable, Hashable {
     case notOpenYet
     /// 外部フォームへのリンク（アプリから提出状況は分からない）
     case form
-    /// 外部フォームだが、Gmail に回答の控えメールがあった
-    case formReceipt
 
     var label: String? {
         switch self {
@@ -58,10 +56,9 @@ enum SubmissionStatus: String, Sendable, Hashable {
         case .submitted: "提出済み"
         case .notOpenYet: "受付開始前"
         case .form: "フォーム（提出は要確認）"
-        case .formReceipt: "フォーム回答済み（控えメールあり）"
         }
     }
-    var isDone: Bool { self == .submitted || self == .formReceipt }
+    var isDone: Bool { self == .submitted }
 }
 
 struct Course: Identifiable, Hashable, Sendable {
@@ -365,7 +362,7 @@ enum Importance {
 // MARK: - カレンダー
 
 struct CalendarItem: Identifiable, Hashable, Sendable {
-    enum Kind: Hashable, Sendable { case classSession, moodleEvent, deadline, mail }
+    enum Kind: Hashable, Sendable { case classSession, moodleEvent, deadline }
     var id: String
     var title: String
     var start: Date
@@ -379,67 +376,12 @@ struct CalendarItem: Identifiable, Hashable, Sendable {
     var periodLabel: String?
 }
 
-// MARK: - メール
-
-enum MailCategory: String, CaseIterable, Sendable, Hashable {
-    case action, classChange, exam, moodle, event, info, other
-    var label: String {
-        switch self {
-        case .action: "要対応・締切"
-        case .classChange: "休講・授業変更"
-        case .exam: "試験・レポート"
-        case .moodle: "Moodle通知"
-        case .event: "行事・説明会"
-        case .info: "大学からのお知らせ"
-        case .other: "その他"
-        }
-    }
-    var symbol: String {
-        switch self {
-        case .action: "exclamationmark.circle.fill"
-        case .classChange: "calendar.badge.exclamationmark"
-        case .exam: "pencil.and.list.clipboard"
-        case .moodle: "book.closed"
-        case .event: "person.3"
-        case .info: "building.columns"
-        case .other: "envelope"
-        }
-    }
-}
-
-struct MailMessage: Identifiable, Hashable, Sendable {
-    var id: String
-    var threadId: String
-    var subject: String
-    var from: String
-    var fromAddress: String
-    var date: Date
-    var snippet: String
-    var unread: Bool
-    var category: MailCategory = .other
-    var isFromSchool = false
-    /// 本文の一部から見つけた期限
-    var dueDate: Date?
-    /// 督促・未提出など「まだできていない」可能性を示す語を含む
-    var looksOverdue = false
-    /// 分類の理由（画面に表示する）
-    var reasons: [String] = []
-}
-
-struct MailSnapshot: Sendable {
-    var email: String
-    var messages: [MailMessage]
-    var unreadCount: Int
-}
-
-/// やること（Moodle の未完了課題 ＋ メールで見つけた要対応）
+/// やること（Moodle の未完了課題）
 struct TodoItem: Identifiable, Hashable, Sendable {
-    enum Source: Hashable, Sendable { case moodle, mail }
     var id: String
     var title: String
     var detail: String?
     var due: Date?
-    var source: Source
     var url: URL?
     var reason: String
     var overdueHint: Bool = false

@@ -127,22 +127,11 @@ const Timetable = {
 const alnum = s => (String(s).match(/[a-z0-9]+/g) || []).join(',');
 
 const SubmissionStatus = {
-  label: s => ({ submitted: '提出済み', notOpenYet: '受付開始前', form: 'フォーム（提出は要確認）', formReceipt: 'フォーム回答済み（控えメールあり）' }[s] ?? null),
-  isDone: s => s === 'submitted' || s === 'formReceipt',
-};
-
-const MailCategory = {
-  all: ['action', 'classChange', 'exam', 'moodle', 'event', 'info', 'other'],
-  label: c => ({ action: '要対応・締切', classChange: '休講・授業変更', exam: '試験・レポート', moodle: 'Moodle通知', event: '行事・説明会', info: '大学からのお知らせ', other: 'その他' }[c]),
-  icon: c => ({ action: 'alertCircle', classChange: 'calAlert', exam: 'pencil', moodle: 'book', event: 'people', info: 'building', other: 'mail' }[c]),
+  label: s => ({ submitted: '提出済み', notOpenYet: '受付開始前', form: 'フォーム（提出は要確認）' }[s] ?? null),
+  isDone: s => s === 'submitted',
 };
 
 // MARK: - 状態から求めるもの
-
-function gmailURL(S, m) {
-  const user = S.mail.value?.email ?? S.config.mail.address;
-  return `https://mail.google.com/mail/u/?authuser=${encodeURIComponent(user)}#all/${encodeURIComponent(m.threadId)}`;
-}
 
 function moodleURL(S, p) {
   const b = String(S.config.moodleBaseURL || '').replace(/\/+$/, '');
@@ -218,7 +207,7 @@ function cancelledBefore(course, due, list, now = Date.now(), code = null) {
       || (core.length >= 3 && Timetable.courseKey(x.text).replace(/\([^)]*\)/g, '').includes(core)))) ?? null;
 }
 
-/** Moodle の未完了課題 ＋ メールで見つけた要対応。
+/** Moodle の未完了課題。
  *  thisWeek: true（ホーム）のときは、受付開始前のものと、あと8日以上先のものを出さない。
  *  ただし先の締切でも、もう提出できるもの・締切までに休講があるもの（早めに出ている課題）は出す */
 function todos(S, includeDone = false, now = Date.now(), { thisWeek = false } = {}) {
@@ -248,7 +237,7 @@ function todos(S, includeDone = false, now = Date.now(), { thisWeek = false } = 
     else reason = overdue ? '期限を過ぎていますが、Moodle上でまだ完了していません' : 'Moodleで未提出・未完了';
     if (early) reason = early + (d.status === 'form' ? '（外部フォーム。済んだらチェック）' : '');
     items.push({
-      id: d.id, title: d.title, detail: d.course, due: d.due, source: 'moodle',
+      id: d.id, title: d.title, detail: d.course, due: d.due,
       url: d.formURL ?? d.url ?? moodleURL(S, '/calendar/view.php?view=upcoming'), reason,
       overdueHint: overdue && d.needsAction && d.status !== 'form' && d.status !== 'notOpenYet',
     });
@@ -257,18 +246,9 @@ function todos(S, includeDone = false, now = Date.now(), { thisWeek = false } = 
   for (const f of S.moodle.value?.forms ?? []) {
     if (!f.recent || SubmissionStatus.isDone(f.status)) continue;
     items.push({
-      id: f.id, title: f.title, detail: f.course, due: null, source: 'moodle', url: f.formURL ?? f.url,
+      id: f.id, title: f.title, detail: f.course, due: null, url: f.formURL ?? f.url,
       reason: '外部フォームです（締切の記載なし）。提出したかはアプリから分からないので、済んだらチェックしてください',
       overdueHint: false,
-    });
-  }
-  for (const m of S.mail.value?.messages ?? []) {
-    if (m.category !== 'action') continue;
-    if (m.dueDate != null && m.dueDate < now - 14 * DAY) continue;
-    if (m.dueDate == null && m.date < now - 21 * DAY) continue;
-    items.push({
-      id: 'mail-' + m.id, title: m.subject, detail: m.from, due: m.dueDate, source: 'mail',
-      url: gmailURL(S, m), reason: m.reasons.join(' / '), overdueHint: m.looksOverdue,
     });
   }
   const out = includeDone ? items : items.filter(i => !done.has(i.id));
@@ -281,7 +261,7 @@ function todos(S, includeDone = false, now = Date.now(), { thisWeek = false } = 
   });
 }
 
-/** その日の予定（授業・Moodleの予定・締切・メールの期限） */
+/** その日の予定（授業・Moodleの予定・締切） */
 function calendarItems(S, day) {
   const items = [];
   const tt = S.campus.value?.timetable;
@@ -301,11 +281,6 @@ function calendarItems(S, day) {
     if (!sameDay(d.due, day)) continue;
     const id = 'c-' + d.id.slice(2);
     if (!seen.has(id)) { seen.add(id); items.push({ id, title: d.title, start: d.due, kind: 'deadline', course: d.course, url: d.url }); }
-  }
-  for (const m of S.mail.value?.messages ?? []) {
-    if ((m.category === 'action' || m.category === 'classChange') && m.dueDate != null && sameDay(m.dueDate, day)) {
-      items.push({ id: 'mail-' + m.id, title: m.subject, start: m.dueDate, kind: 'mail', course: m.from, url: gmailURL(S, m) });
-    }
   }
   return items.sort((a, b) => {
     const ac = a.kind === 'classSession', bc = b.kind === 'classSession';
@@ -328,5 +303,5 @@ function isPlaceholder(u) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { esc, Fmt, remainingText, urgency, startOfDay, sameDay, monthKey, Importance, Timetable, SubmissionStatus, MailCategory, todos, calendarItems, validURL, isPlaceholder, gmailURL, ChangeList, guessDate, cancellations, cancelledBefore, courseCode, WEEK_DAYS };
+  module.exports = { esc, Fmt, remainingText, urgency, startOfDay, sameDay, monthKey, Importance, Timetable, SubmissionStatus, todos, calendarItems, validURL, isPlaceholder, ChangeList, guessDate, cancellations, cancelledBefore, courseCode, WEEK_DAYS };
 }

@@ -11,7 +11,7 @@ const { appSession } = require('./web');
 const { SafeURL, Urls } = require('./config');
 
 const APP_ID = 'local.campushub.app';
-const SECTIONS = ['home', 'calendar', 'moodle', 'campusSquare', 'mail', 'settings'];
+const SECTIONS = ['home', 'calendar', 'moodle', 'campusSquare', 'settings'];
 
 app.setName('キャンパスハブ');
 if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
@@ -115,7 +115,7 @@ function buildMenu() {
       label: '表示',
       submenu: [
         ...SECTIONS.map((s, i) => ({
-          label: ['ホーム', 'カレンダー', 'Moodle', 'Campus Square', 'メール', '設定'][i],
+          label: ['ホーム', 'カレンダー', 'Moodle', 'Campus Square', '設定'][i],
           accelerator: `CmdOrCtrl+${i + 1}`,
           click: () => win?.webContents.send('navigate', s),
         })),
@@ -182,10 +182,6 @@ function registerIPC() {
     saveCredentials: (s, u, p) => store.saveCredentials(s === 'campus' ? 'campus' : 'moodle', u, p),
     deleteCredentials: s => store.deleteCredentials(s === 'campus' ? 'campus' : 'moodle'),
     clearSessions: () => store.clearSessions(),
-    saveGoogleClient: (i, s) => store.saveGoogleClient(i, s),
-    signInGoogle: () => store.signInGoogle(),
-    cancelGoogle: () => store.cancelGoogle(),
-    signOutGoogle: () => store.signOutGoogle(),
     toggleDone: id => store.toggleDone(String(id)),
     setCourseHidden: (id, hidden) => store.setCourseHidden(Number(id), !!hidden),
     loadMonth: (y, m) => store.loadMonth(Number(y), Number(m)),

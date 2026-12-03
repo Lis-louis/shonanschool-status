@@ -36,12 +36,6 @@ enum DefaultConfig {
             password: "#passwordInput",
             submit: "#login-form button[type=submit]",
             error: nil
-        ),
-
-        // 大学メール: shonan-it.ac.jp / sit.shonan-it.ac.jp の MX が Google を指している（2026-11-23 DNSで確認）
-        mail: MailConfig(
-            webURL: "https://mail.google.com/",
-            provider: .googleWorkspace
         )
     )
 }

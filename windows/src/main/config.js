@@ -4,8 +4,6 @@
 // - 「推定」と書いた Campus Square のページは、他大学の Campus Square で一般的な画面IDからの推定です。
 // - ここには公開情報だけを書きます。ID・パスワードは書かないでください（設定画面から入力 → 暗号化して保存）。
 
-const DEFAULT_QUERY = 'newer_than:30d -category:promotions -category:social';
-
 const DEFAULT_CONFIG = Object.freeze({
   universityName: '湘南工科大学',
   // 自動ログイン・アプリ内ブラウザで「大学のサイト」とみなすドメイン
@@ -23,15 +21,12 @@ const DEFAULT_CONFIG = Object.freeze({
     attendance: 'https://syusseki.shonan-it.ac.jp/campusaa/', // ログインページ上のリンクより
   },
   campusLogin: { username: '#userNameInput', password: '#passwordInput', submit: '#login-form button[type=submit]', error: null },
-  // 大学メール: MX が Google を指している（2026-11-23 DNSで確認）
-  mail: { webURL: 'https://mail.google.com/', provider: 'googleWorkspace', address: '', googleClientID: '', searchQuery: DEFAULT_QUERY },
 });
 
 const DEFAULT_PREFS = Object.freeze({
   showTodayClasses: true,
   showDeadlines: true,
   showNotices: true,
-  showMail: true,
   deadlineWindowDays: 30,
   notificationsEnabled: false,
   notifyHoursBefore: 24,
@@ -126,4 +121,4 @@ const Urls = {
 
 const serviceLabel = s => (s === 'moodle' ? 'Moodle' : 'Campus Square');
 
-module.exports = { DEFAULT_CONFIG, DEFAULT_PREFS, DEFAULT_QUERY, mergeDefaults, SafeURL, Urls, serviceLabel };
+module.exports = { DEFAULT_CONFIG, DEFAULT_PREFS, mergeDefaults, SafeURL, Urls, serviceLabel };

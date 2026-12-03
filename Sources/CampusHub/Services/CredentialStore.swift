@@ -42,3 +42,16 @@ enum CredentialStore {
         SecItemDelete(query(s) as CFDictionary)
     }
 }
+
+/// 0.3.x までのメール連携が保存した Google の情報（クライアントシークレット・リフレッシュトークン）。消すためだけに残している。
+enum LegacyGoogleSecrets {
+    /// 残っていなければ true（もともと無い場合も含む）
+    static func deleteAll() -> Bool {
+        let statuses = ["clientSecret", "refreshToken"].map { key in
+            SecItemDelete([kSecClass as String: kSecClassGenericPassword,
+                           kSecAttrService as String: "local.campushub.google",
+                           kSecAttrAccount as String: key] as CFDictionary)
+        }
+        return statuses.allSatisfy { $0 == errSecSuccess || $0 == errSecItemNotFound }
+    }
+}

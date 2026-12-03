@@ -3,7 +3,7 @@ import Observation
 import WebKit
 
 enum AppSection: String, CaseIterable, Identifiable, Hashable {
-    case home, calendar, moodle, campusSquare, mail, settings
+    case home, calendar, moodle, campusSquare, settings
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -11,7 +11,6 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .calendar: "カレンダー"
         case .moodle: "Moodle"
         case .campusSquare: "Campus Square"
-        case .mail: "メール"
         case .settings: "設定"
         }
     }
@@ -21,7 +20,6 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .calendar: "calendar"
         case .moodle: "book.closed"
         case .campusSquare: "building.columns"
-        case .mail: "envelope"
         case .settings: "slider.horizontal.3"
         }
     }
@@ -60,7 +58,6 @@ final class AppStore {
 
     var moodle: LoadState<MoodleSnapshot> = .loading
     var campus: LoadState<CampusSnapshot> = .loading
-    var mail: LoadState<MailSnapshot> = .loading
     var lastUpdated: Date?
     var isRefreshing = false
     var toast: String?
@@ -68,8 +65,6 @@ final class AppStore {
     private(set) var savedUsername: [PortalService: String] = [:]
     /// Campus Square のメニュー（表示名, _flowId）
     private(set) var campusMenu: [(String, String)] = []
-    private(set) var googleSignedIn = false
-    var googleBusy = false
 
     /// Moodle の月ごとの予定（"2026-11" → 予定）
     private(set) var monthItems: [String: [CalendarItem]] = [:]
@@ -84,24 +79,19 @@ final class AppStore {
     @ObservationIgnored let moodleBrowser: BrowserController
     @ObservationIgnored let campusBrowser: BrowserController
     @ObservationIgnored private var sessions: [PortalService: HeadlessSession] = [:]
-    @ObservationIgnored let google = GoogleAuth()
     /// 新しい版のお知らせ（GitHub Releases）
     let updater = AppUpdater()
 
     private static let configKey = "universityConfig.v2"
     private static let prefsKey = "appPreferences.v2"
     private static let doneKey = "doneTodoIDs.v1"
+    private static let mailRemovedKey = "mailDataRemoved.v1"
     private static let hiddenCoursesKey = "hiddenCourseIDs.v1"
     @ObservationIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        var cfg = Self.load(UniversityConfig.self, key: Self.configKey, defaults: defaults) ?? DefaultConfig.university
-        // 以前の仮のメール設定は Google の初期値へ置き換える
-        if cfg.mail.provider == .unknown && SafeURL.isPlaceholder(SafeURL.https(cfg.mail.webURL)) {
-            cfg.mail.webURL = DefaultConfig.university.mail.webURL
-            cfg.mail.provider = DefaultConfig.university.mail.provider
-        }
+        let cfg = Self.load(UniversityConfig.self, key: Self.configKey, defaults: defaults) ?? DefaultConfig.university
         let pr = Self.load(AppPreferences.self, key: Self.prefsKey, defaults: defaults) ?? AppPreferences()
         config = cfg
         prefs = pr
@@ -113,7 +103,7 @@ final class AppStore {
         moodleBrowser.store = self
         campusBrowser.store = self
         refreshSavedUsernames()
-        googleSignedIn = GoogleSecrets.read(.refreshToken) != nil
+        removeMailData()
         updater.store = self
     }
 
@@ -168,49 +158,20 @@ final class AppStore {
     }
 
     func resetConfig() {
-        let mail = config.mail
         config = DefaultConfig.university
-        config.mail.address = mail.address
-        config.mail.googleClientID = mail.googleClientID
     }
 
-    // MARK: - Google
-
-    func saveGoogleClient(id: String, secret: String) -> String? {
-        let i = id.trimmingCharacters(in: .whitespacesAndNewlines)
-        let s = secret.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard i.hasSuffix(".apps.googleusercontent.com") else { return "クライアントIDは「….apps.googleusercontent.com」の形です。" }
-        guard !s.isEmpty else { return "クライアントシークレットを入力してください。" }
-        config.mail.googleClientID = i
-        GoogleSecrets.save(s, .clientSecret)
-        toast = "Googleのクライアント情報を保存しました"
-        return nil
-    }
-
-    var googleClientReady: Bool { !config.mail.googleClientID.isEmpty && GoogleSecrets.read(.clientSecret) != nil }
-
-    func signInGoogle() async {
-        googleBusy = true
-        defer { googleBusy = false }
-        do {
-            diag("メール", "ブラウザでGoogleのログインを開きました")
-            try await google.signIn(clientID: config.mail.googleClientID, loginHint: config.mail.address)
-            googleSignedIn = true
-            diag("メール", "Googleとの連携が完了しました")
-            toast = "Googleと連携しました"
-            mail = .loading
-            mail = await fetchMail()
-        } catch {
-            diag("メール", "Googleのログインに失敗: \(error.localizedDescription)", ok: false)
-            toast = error.localizedDescription
+    /// メール連携は 0.4.0 で廃止した。以前の版が保存した Google の情報と設定を、一度だけ消す
+    private func removeMailData() {
+        guard !defaults.bool(forKey: Self.mailRemovedKey) else { return }
+        guard LegacyGoogleSecrets.deleteAll() else {
+            diag("全体", "以前のメール連携の情報を消せませんでした（次の起動でもう一度試します）", ok: false)
+            return
         }
-    }
-
-    func signOutGoogle() async {
-        await google.signOut()
-        googleSignedIn = false
-        mail = .notConfigured("Googleとの連携を解除しました。")
-        toast = "Googleとの連携を解除しました"
+        // メールの項目（アドレス・クライアントID など）を除いた形で保存し直す
+        save(config, key: Self.configKey)
+        save(prefs, key: Self.prefsKey)
+        defaults.set(true, forKey: Self.mailRemovedKey)
     }
 
     // MARK: - やること
@@ -224,12 +185,7 @@ final class AppStore {
         if hidden { hiddenCourseIDs.insert(id) } else { hiddenCourseIDs.remove(id) }
     }
 
-    func gmailURL(for m: MailMessage) -> URL? {
-        let user = mail.value?.email ?? config.mail.address
-        return URL(string: "https://mail.google.com/mail/u/?authuser=\(user.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(.init(charactersIn: "@.-_"))) ?? "")#all/\(m.threadId)")
-    }
-
-    /// Moodle の未完了課題 ＋ メールで見つけた要対応。
+    /// Moodle の未完了課題。
     /// thisWeek（ホーム）のときは、受付開始前のものと、あと8日以上先のものを出さない。
     /// ただし先の締切でも、もう提出できるもの・締切までに休講があるもの（早めに出ている課題）は出す
     func todos(includeDone: Bool = false, now: Date = .now, thisWeek: Bool = false) -> [TodoItem] {
@@ -261,20 +217,14 @@ final class AppStore {
                 : overdue ? "期限を過ぎていますが、Moodle上でまだ完了していません" : "Moodleで未提出・未完了"
             }
             if let early { reason = early + (d.status == .form ? "（外部フォーム。済んだらチェック）" : "") }
-            items.append(TodoItem(id: d.id, title: d.title, detail: d.course, due: d.due, source: .moodle,
+            items.append(TodoItem(id: d.id, title: d.title, detail: d.course, due: d.due,
                                   url: d.formURL ?? d.url ?? config.moodleUpcoming, reason: reason,
                                   overdueHint: overdue && d.needsAction && d.status != .form && d.status != .notOpenYet))
         }
         // コースのページにある、締切の書かれていないフォーム（今の回のものだけ。前の回のものは Moodle 画面にまとめる）
         for f in moodle.value?.forms ?? [] where f.recent && !f.status.isDone {
-            items.append(TodoItem(id: f.id, title: f.title, detail: f.course, due: nil, source: .moodle, url: f.formURL ?? f.url,
+            items.append(TodoItem(id: f.id, title: f.title, detail: f.course, due: nil, url: f.formURL ?? f.url,
                                   reason: "外部フォームです（締切の記載なし）。提出したかはアプリから分からないので、済んだらチェックしてください"))
-        }
-        for m in mail.value?.messages ?? [] where m.category == .action {
-            if let due = m.dueDate, due < now.addingTimeInterval(-14 * 86400) { continue }
-            if m.dueDate == nil && m.date < now.addingTimeInterval(-21 * 86400) { continue }
-            items.append(TodoItem(id: "mail-" + m.id, title: m.subject, detail: m.from, due: m.dueDate, source: .mail,
-                                  url: gmailURL(for: m), reason: m.reasons.joined(separator: " / "), overdueHint: m.looksOverdue))
         }
         if !includeDone { items.removeAll { doneIDs.contains($0.id) } }
         return items.sorted { a, b in
@@ -321,7 +271,7 @@ final class AppStore {
         }
     }
 
-    /// その日の予定（授業・Moodleの予定・締切・メールの期限）
+    /// その日の予定（授業・Moodleの予定・締切）
     func calendarItems(on day: Date, calendar: Calendar = .current) -> [CalendarItem] {
         var items: [CalendarItem] = []
         if prefs.showTimetableInCalendar, let tt = campus.value?.timetable {
@@ -344,11 +294,6 @@ final class AppStore {
                 items.append(CalendarItem(id: id, title: d.title, start: d.due, kind: .deadline, course: d.course, url: d.url))
             }
         }
-        for m in mail.value?.messages ?? [] where m.category == .action || m.category == .classChange {
-            if let due = m.dueDate, calendar.isDate(due, inSameDayAs: day) {
-                items.append(CalendarItem(id: "mail-" + m.id, title: m.subject, start: due, kind: .mail, course: m.from, url: gmailURL(for: m)))
-            }
-        }
         return items.sorted { a, b in
             if (a.kind == .classSession) != (b.kind == .classSession) { return a.kind == .classSession }
             return a.start < b.start
@@ -365,24 +310,19 @@ final class AppStore {
         if prefs.useSampleData {
             moodle = .loaded(SampleData.moodle())
             campus = .loaded(SampleData.campus())
-            mail = .loaded(SampleData.mail(trustedDomain: config.trustedDomain))
             lastUpdated = .now
             return
         }
         diag("全体", "更新を開始しました")
         moodle = .loading
         campus = .loading
-        // 未連携ならすぐに案内を出す（他の読み込みを待たない）
-        mail = googleSignedIn ? .loading : await fetchMail()
         moodleGen += 1
         async let m = fetchMoodle()
         async let c = fetchCampus()
-        async let g = fetchMail()
         moodle = await m
         // コースのページを見て回るのは時間がかかる（URL の活動が数百件）ので、締切を先に出してから裏で行う
         if moodle.value != nil { Task { await scanCourseForms() } }
         campus = await c
-        mail = await g
         monthItems = [:]
         lastUpdated = .now
         await loadMonth(.now)
@@ -428,7 +368,7 @@ final class AppStore {
         }
     }
 
-    /// 課題・アンケートのページを開いて提出状況を確かめ、外部フォームは Gmail の控えメールと照合する
+    /// 課題・アンケートのページを開いて提出状況を確かめる
     private func checkSubmissions(_ snap: inout MoodleSnapshot, session s: HeadlessSession, log: (String, Bool) -> Void) async {
         let targets = snap.deadlines.filter { $0.url != nil }.prefix(60)
         // 通知（「提出期限 …: 第7回課題」など）も、リンク先が課題などのページなら同じように確かめる
@@ -486,7 +426,7 @@ final class AppStore {
     private var formCache: [String: String] = [:]
 
     /// コースのページから、カレンダーに載らないフォーム（「URL」「ページ」「ラベル」に置かれた Google フォームなど）を探し、
-    /// 締切のあるものは締切に、ないものは forms に入れる。そのあと外部フォームを Gmail の控えメールと照合する
+    /// 締切のあるものは締切に、ないものは forms に入れる
     private func scanCourseForms() async {
         guard var snap = moodle.value else { return }
         let gen = moodleGen
@@ -516,40 +456,10 @@ final class AppStore {
                 log("コースのページからフォームを探せませんでした: \(error.localizedDescription)", false)
             }
         }
-        if gen == moodleGen { await checkFormReceipts(&snap, log: log) }
         snap.formsLoading = false
         guard gen == moodleGen, moodle.value != nil else { return }
         moodle = .loaded(snap)
         await updateNotifications()
-    }
-
-    /// 外部フォーム：Gmail に Google フォームの控え（回答のコピー）があれば回答済みとみなす
-    private func checkFormReceipts(_ snap: inout MoodleSnapshot, log: (String, Bool) -> Void) async {
-        let forms = snap.deadlines.indices.filter { snap.deadlines[$0].status == .form }
-        let undated = snap.forms.indices.filter { snap.forms[$0].status == .form }
-        guard !forms.isEmpty || !undated.isEmpty, googleSignedIn else { return }
-        do {
-            let token = try await google.validAccessToken(clientID: config.mail.googleClientID)
-            let receipts = try await GmailClient(token: token).formReceipts()
-            var matched = 0
-            for i in forms where GmailClient.hasReceipt(for: snap.deadlines[i], in: receipts) {
-                snap.deadlines[i].status = .formReceipt
-                matched += 1
-            }
-            for i in undated where GmailClient.hasReceipt(title: snap.forms[i].title, due: nil, in: receipts) {
-                snap.forms[i].status = .formReceipt
-                matched += 1
-            }
-            log("フォームの控えメール \(receipts.count)通と照合: \(matched)/\(forms.count + undated.count)件が回答済み", true)
-        } catch {
-            log("フォームの控えメールを確認できませんでした: \(error.localizedDescription)", false)
-        }
-        // 同じ課題の締切が「控えメールあり」になったら、その通知も回答済みにする
-        let receipted = Set(snap.deadlines.filter { $0.status == .formReceipt }.compactMap { $0.url?.absoluteString })
-        for i in snap.notices.indices where snap.notices[i].linksToActivity
-            && (snap.notices[i].url.map { receipted.contains($0.absoluteString) } ?? false) {
-            snap.notices[i].status = .formReceipt
-        }
     }
 
     private func fetchCampus() async -> LoadState<CampusSnapshot> {
@@ -605,28 +515,6 @@ final class AppStore {
             return .notConfigured(WebError.needsLogin.localizedDescription)
         } catch {
             log(error.localizedDescription, false)
-            return .failed(error.localizedDescription)
-        }
-    }
-
-    private func fetchMail() async -> LoadState<MailSnapshot> {
-        guard googleSignedIn else {
-            return .notConfigured(googleClientReady
-                ? "Googleと連携していません。設定 → メール →「Googleでログイン」を押してください。"
-                : "メールを読み込むには、設定 → メール でGoogleとの連携を設定してください。")
-        }
-        do {
-            let token = try await google.validAccessToken(clientID: config.mail.googleClientID)
-            let r = try await GmailClient(token: token).fetch(query: config.mail.searchQuery)
-            let domain = config.trustedDomain
-            let messages = r.messages.map { GmailClient.convert($0, trustedDomain: domain) }.sorted { $0.date > $1.date }
-            diag("メール", "\(messages.count)通を取得（未読 \(r.unread)）")
-            return .loaded(MailSnapshot(email: r.email, messages: messages, unreadCount: r.unread))
-        } catch GoogleAuthError.notSignedIn {
-            googleSignedIn = false
-            return .notConfigured(GoogleAuthError.notSignedIn.localizedDescription)
-        } catch {
-            diag("メール", error.localizedDescription, ok: false)
             return .failed(error.localizedDescription)
         }
     }

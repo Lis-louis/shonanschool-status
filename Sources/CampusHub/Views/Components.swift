@@ -84,22 +84,14 @@ struct StatusMessage: View {
 /// 読み込み中・未連携・エラーをまとめて表示
 struct StateContent<Value: Sendable, Content: View>: View {
     var state: LoadState<Value>
-    var service: PortalService?
-    /// 未連携のときに出す独自の案内（メールなど）
-    var notConfigured: AnyView?
+    var service: PortalService
     @ViewBuilder var content: (Value) -> Content
-
-    init(state: LoadState<Value>, service: PortalService?, notConfigured: AnyView? = nil, @ViewBuilder content: @escaping (Value) -> Content) {
-        self.state = state; self.service = notConfigured == nil ? service : nil
-        self.notConfigured = notConfigured; self.content = content
-    }
 
     var body: some View {
         switch state {
-        case .loading: StatusMessage(kind: .loading, message: "\(service?.label ?? "メール")から読み込み中…")
+        case .loading: StatusMessage(kind: .loading, message: "\(service.label)から読み込み中…")
         case .notConfigured(let m):
-            if let notConfigured { notConfigured }
-            else { StatusMessage(kind: .notConfigured, message: m, settings: true, loginService: service) }
+            StatusMessage(kind: .notConfigured, message: m, settings: true, loginService: service)
         case .failed(let m): StatusMessage(kind: .error, message: m, retry: true, loginService: service)
         case .loaded(let v): content(v)
         }

@@ -1,5 +1,5 @@
 'use strict';
-// Moodle の応答・メールの仕分け・日付の読み取り（Mac版の MoodleParser / MailClassifier / DateExtractor / GmailClient と同じ規則）。
+// Moodle の応答・日付の読み取り（Mac版の MoodleParser / DateExtractor と同じ規則）。
 // 日時はすべて「1970年からのミリ秒」で扱う。
 
 const { SafeURL, Urls } = require('./config');
@@ -136,7 +136,7 @@ function parseMonth(json, config) {
   return out.sort((a, c) => a.start - c.start);
 }
 
-const doneStatus = s => s === 'submitted' || s === 'formReceipt';
+const doneStatus = s => s === 'submitted';
 
 /** /mod/xxx/view.php?id=123 → "123"（同じ活動かどうかの照合用） */
 function cmID(u) {
@@ -297,106 +297,7 @@ const DateExtractor = {
   },
 };
 
-// MARK: - メールの仕分け
-
-const MailClassifier = {
-  actionWords: ['提出', '締切', '締め切り', '〆切', '期限', 'までに', '回答', '申請', '手続', '登録', '支払', '納付',
-    '必ず', '至急', '要確認', '確認してください', '受付', '予約', '履修'],
-  overdueWords: ['未提出', '未登録', '未納', '未回答', '未完了', '督促', '再提出', 'まだ提出', '提出されていません',
-    '期限を過ぎ', '期限切れ', '最終案内', 'リマインド', '再送'],
-  classChangeWords: ['休講', '補講', '教室変更', '授業変更', '遠隔授業', 'オンライン授業', '時間割変更'],
-  examWords: ['試験', 'テスト', 'レポート', '追試', '再試'],
-  eventWords: ['説明会', 'ガイダンス', 'セミナー', 'イベント', '就職', 'インターンシップ', '健康診断', 'オリエンテーション'],
-
-  classify(m, trustedDomain) {
-    const text = m.subject + ' ' + m.snippet;
-    const domain = String(trustedDomain || '').toLowerCase();
-    const addr = m.fromAddress.toLowerCase();
-    const senderDomain = addr.split('@').pop() ?? '';
-    m.isFromSchool = !!domain && (senderDomain === domain || senderDomain.endsWith('.' + domain));
-
-    const hits = words => words.filter(w => text.includes(w));
-    const reasons = [];
-    const overdue = hits(this.overdueWords);
-    const action = hits(this.actionWords);
-    const change = hits(this.classChangeWords);
-    const exam = hits(this.examWords);
-    const event = hits(this.eventWords);
-    const isMoodle = addr.includes('moodle') || m.from.toLowerCase().includes('moodle');
-
-    m.dueDate = DateExtractor.findDeadline(text, m.date);
-    m.looksOverdue = overdue.length > 0;
-
-    if (change.length) {
-      m.category = 'classChange'; reasons.push(`「${change.join('・')}」を含む`);
-    } else if (overdue.length || (action.length && (m.dueDate != null || m.isFromSchool))) {
-      m.category = 'action';
-      if (overdue.length) reasons.push(`「${overdue.join('・')}」＝まだできていない可能性`);
-      if (action.length) reasons.push(`「${action.slice(0, 3).join('・')}」を含む`);
-    } else if (isMoodle) {
-      m.category = 'moodle'; reasons.push('Moodleからの通知');
-    } else if (exam.length) {
-      m.category = 'exam'; reasons.push(`「${exam.join('・')}」を含む`);
-    } else if (event.length) {
-      m.category = 'event'; reasons.push(`「${event.join('・')}」を含む`);
-    } else {
-      m.category = m.isFromSchool ? 'info' : 'other';
-    }
-    if (m.dueDate != null) {
-      const d = new Date(m.dueDate);
-      reasons.push(`期限らしき日付: ${d.getMonth() + 1}月${d.getDate()}日`);
-    }
-    if (m.isFromSchool) reasons.push('大学のアドレスから');
-    m.reasons = reasons;
-    return m;
-  },
-};
-
-// MARK: - Gmail
-
-/** "山田 太郎 <taro@example.jp>" → ["山田 太郎", "taro@example.jp"] */
-function parseFrom(raw) {
-  const lt = raw.lastIndexOf('<'), gt = raw.lastIndexOf('>');
-  if (lt >= 0 && gt > lt) {
-    const addr = raw.slice(lt + 1, gt);
-    const name = raw.slice(0, lt).trim().replace(/^"+|"+$/g, '');
-    return [name || addr, addr];
-  }
-  const t = raw.trim();
-  return [t, t];
-}
-
-/** API の応答を画面用のメールに変換し、分類する */
-function convertGmail(m, trustedDomain) {
-  const headers = m.payload?.headers ?? [];
-  const h = n => headers.find(x => x.name.toLowerCase() === n.toLowerCase())?.value ?? '';
-  const [name, address] = parseFrom(h('From'));
-  const mail = {
-    id: m.id, threadId: m.threadId, subject: h('Subject') || '（件名なし）', from: name, fromAddress: address,
-    date: Number(m.internalDate ?? 0), snippet: plainText(m.snippet ?? ''), unread: (m.labelIds ?? []).includes('UNREAD'),
-    category: 'other', isFromSchool: false, dueDate: null, looksOverdue: false, reasons: [],
-  };
-  return MailClassifier.classify(mail, trustedDomain);
-}
-
-/** 課題名から「(出席課題)」「（締切:…）」などを除いた、照合用の名前 */
-function coreTitle(title) {
-  let t = title;
-  for (const p of [/[（(][^）)]*[）)]/g, /【[^】]*】/g, /\[[^\]]*\]/g]) t = t.replace(p, ' ');
-  return t.replace(/\s+/g, '');
-}
-
-/** 控えメールの中に課題名があり、日付が締切の前後なら「回答済み」とみなす */
-function hasReceipt(d, receipts) {
-  const core = coreTitle(d.title);
-  if ([...core].length < 3) return false;
-  // 締切の書かれていないフォームは、控えメールの日付を問わない（控えメールは180日分）
-  return receipts.some(r => r.text.replace(/\s+/g, '').includes(core)
-    && (d.due == null || (r.date > d.due - 21 * 86400e3 && r.date < d.due + 86400e3)));
-}
-
 module.exports = {
   plainText, parseMoodle, parseMonth, ParseError, doneStatus, isActivityURL, cmID, activityDue, parseCourseForms,
-  DateExtractor, MailClassifier,
-  parseFrom, convertGmail, coreTitle, hasReceipt,
+  DateExtractor,
 };

@@ -105,51 +105,10 @@ test('HTMLの文字参照を戻す', () => {
   assert.equal(P.plainText('It&#39;s &#x30A2;&amp;B'), "It's ア&B");
 });
 
-// メールの仕分け
+// 日付の読み取り
 const ref = new Date(2026, 10, 23, 10).getTime();
-const mail = (subject, snippet, from = 'kyomu@sit.shonan-it.ac.jp') => P.MailClassifier.classify({
-  id: '1', threadId: '1', subject, from: '教務課', fromAddress: from, date: ref, snippet, unread: true,
-  category: 'other', isFromSchool: false, dueDate: null, looksOverdue: false, reasons: [],
-}, 'shonan-it.ac.jp');
-
-test('期限つきの要対応', () => {
-  const m = mail('【重要】奨学金継続手続き', '提出期限は12月5日17時までです。');
-  assert.equal(m.category, 'action');
-  assert.ok(m.isFromSchool);
-  const d = new Date(m.dueDate);
-  assert.deepEqual([d.getMonth() + 1, d.getDate(), d.getHours()], [12, 5, 17]);
-});
-
-test('督促', () => {
-  const m = mail('【督促】履修登録が未完了の方へ', 'まだ完了していません');
-  assert.equal(m.category, 'action');
-  assert.ok(m.looksOverdue);
-});
-
-test('休講が優先', () => assert.equal(mail('休講のお知らせ', '12/2 3限は休講です。').category, 'classChange'));
-test('外部の広告はその他', () => {
-  const m = mail('セール', '今だけ', 'news@shop.example');
-  assert.equal(m.category, 'other');
-  assert.ok(!m.isFromSchool);
-});
-test('似たドメインは大学ではない', () => assert.ok(!mail('お知らせ', '', 'x@evil-shonan-it.ac.jp').isFromSchool));
 test('1月の日付は翌年', () => assert.equal(new Date(P.DateExtractor.findDeadline('1月10日までに提出', ref)).getFullYear(), 2027));
 test('期限の言葉がなければ期限にしない', () => assert.equal(P.DateExtractor.findDeadline('12月5日に説明会を開催します', ref), null));
-
-test('差出人の読み取り', () => {
-  assert.deepEqual(P.parseFrom('"教務課" <kyomu@sit.shonan-it.ac.jp>'), ['教務課', 'kyomu@sit.shonan-it.ac.jp']);
-  assert.deepEqual(P.parseFrom('a@b.jp'), ['a@b.jp', 'a@b.jp']);
-});
-
-test('フォームの控えメールとの照合', () => {
-  assert.equal(P.coreTitle('(出席課題) 出席アンケート (締切：11月9日23:59)'), '出席アンケート');
-  assert.equal(P.coreTitle('【情】第8回 出席確認'), '第8回出席確認');
-  const due = 1_800_000_000_000;
-  const d = { id: 'm-1', title: '(出席課題) 第8回 出席確認 (締切)', due };
-  assert.ok(P.hasReceipt(d, [{ text: '「第8回 出席確認」の回答のコピー', date: due - 3600e3 }]));
-  assert.ok(!P.hasReceipt(d, [{ text: '「第8回 出席確認」の回答のコピー', date: due - 40 * 86400e3 }]));
-  assert.ok(!P.hasReceipt(d, [{ text: '「第9回 出席確認」の回答のコピー', date: due }]));
-});
 
 test('活動の日付欄から締切を読む', () => {
   const now = new Date(2026, 10, 25).getTime();
@@ -212,8 +171,10 @@ test('月のカレンダーにだけある締切を候補にする', () => {
   assert.deepEqual(s.calendarDue.map(d => d.id), ['m-2']);
 });
 
-test('締切の書かれていないフォームの控えメール', () => {
-  assert.ok(P.hasReceipt({ title: '第8回 出席確認', due: null }, [{ text: '「第8回 出席確認」の回答のコピー', date: 0 }]));
+test('0.3.x の設定からメールの項目が除かれる', () => {
+  const m = mergeDefaults(DEFAULT_CONFIG, { universityName: 'X', mail: { googleClientID: 'x' } });
+  assert.equal(m.universityName, 'X');
+  assert.ok(!('mail' in m));
 });
 
 // 画面側の計算
@@ -245,31 +206,29 @@ test('残り時間と急ぎ度', () => {
   assert.ok(!L.Importance.is('図書館のお知らせ'));
 });
 
-test('やることの並び：督促が先、次に期限順', () => {
+test('やることの並び：期限切れが先、次に期限順', () => {
   const now = Date.now();
   const S = {
     config: C, doneIDs: ['m-done'], prefs: DEFAULT_PREFS, monthItems: {}, campus: { state: 'loading' },
     moodle: { state: 'loaded', value: { deadlines: [
+      { id: 'm-over', title: 'E', due: now - 86400e3, needsAction: true, status: 'unknown', url: null },
       { id: 'm-late', title: 'B', due: now + 5 * 86400e3, needsAction: true, status: 'unknown', url: null },
       { id: 'm-soon', title: 'A', due: now + 86400e3, needsAction: true, status: 'unknown', url: null },
       { id: 'm-sub', title: 'C', due: now + 86400e3, needsAction: true, status: 'submitted', url: null },
       { id: 'm-done', title: 'D', due: now + 86400e3, needsAction: true, status: 'unknown', url: null },
     ] } },
-    mail: { state: 'loaded', value: { email: 'a@b', messages: [
-      { id: 'x', threadId: 't', subject: '督促', from: '教務課', date: now, category: 'action', dueDate: null, looksOverdue: true, reasons: ['督促'] },
-    ] } },
   };
-  assert.deepEqual(L.todos(S).map(t => t.id), ['mail-x', 'm-soon', 'm-late']);
+  assert.deepEqual(L.todos(S).map(t => t.id), ['m-over', 'm-soon', 'm-late']);
   assert.equal(L.todos(S, true).length, 4);
 });
 
 test('やること：締切の書かれていないフォームは今の回のものだけ', () => {
   const S = {
-    config: C, doneIDs: [], prefs: DEFAULT_PREFS, monthItems: {}, campus: { state: 'loading' }, mail: { state: 'loading' },
+    config: C, doneIDs: [], prefs: DEFAULT_PREFS, monthItems: {}, campus: { state: 'loading' },
     moodle: { state: 'loaded', value: { deadlines: [], courses: [], forms: [
       { id: 'f-1', title: '今の回', recent: true, status: 'form', formURL: 'https://docs.google.com/forms/x', due: null },
       { id: 'f-2', title: '前の回', recent: false, status: 'form', due: null },
-      { id: 'f-3', title: '回答済み', recent: true, status: 'formReceipt', due: null },
+      { id: 'f-3', title: '回答済み', recent: true, status: 'submitted', due: null },
     ] } },
   };
   assert.deepEqual(L.todos(S).map(t => [t.id, t.url]), [['f-1', 'https://docs.google.com/forms/x']]);
@@ -360,7 +319,6 @@ test('ホームの「やること」は今週の分だけ（受付前・あと8�
       dl('休講で早め', '【情】後学期_データサイエンス入門２（メ）[水3]', '2026-12-09T23:59:00+09:00', 'unknown'),
       dl('休講が締切の後', '【情】後学期_英語総合発展木３－３[木3]', '2026-12-10T23:59:00+09:00', 'unknown'),
     ] } },
-    mail: { value: { messages: [] } },
     campus: { value: {
       cancellations: { rows: [['12/2(水)', '3限', 'データサイエンス入門２（メ）【担当】', '休講'], ['12/9(水)', '5限', '微分積分学（メ）', '補講']] },
       portlets: [{ title: 'お知らせ', lines: ['英語総合発展 12月17日 休講'] }],
@@ -389,7 +347,6 @@ test('休講補講参照（一覧形式）の行から、時間割コードで�
       courses: [{ id: 1, fullName: '【情】後学期_微分積分学（メ）[金1]', shortName: '後学期_微分積分学（メ）-B31N04K101', url: 'u' }],
       deadlines: [{ id: 'd', title: '演習', course: '【情】後学期_微分積分学（メ）[金1]', due: at('2026-12-11T23:59:00+09:00'), url: null, needsAction: true, module: 'quiz', status: 'unknown', formURL: null }],
     } },
-    mail: { value: { messages: [] } },
     campus: { value: {
       // 実際の一覧形式と同じ並び（日付・時限・時間割コード・科目・区分・教室）。科目名は大学側で略されていてもコードで合う
       cancellations: { title: '休講・補講・教室変更（今日から5週間）', header: ['日付', '時限', '時間割コード', '科目', '区分', '教室'],

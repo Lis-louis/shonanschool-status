@@ -94,44 +94,10 @@ import Testing
     }
 }
 
-@Suite struct MailClassifierTests {
-    let domain = "shonan-it.ac.jp"
-    func mail(_ subject: String, _ snippet: String, from: String = "kyomu@sit.shonan-it.ac.jp", date: Date) -> MailMessage {
-        var m = MailMessage(id: "1", threadId: "1", subject: subject, from: "教務課", fromAddress: from, date: date, snippet: snippet, unread: true)
-        MailClassifier.classify(&m, trustedDomain: domain, now: date)
-        return m
-    }
+@Suite struct DateExtractorTests {
     var ref: Date {
         var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "Asia/Tokyo")!
         return DateComponents(calendar: c, year: 2026, month: 11, day: 23, hour: 10).date!
-    }
-
-    @Test func actionWithDeadline() {
-        let m = mail("【重要】奨学金継続手続き", "提出期限は12月5日17時までです。", date: ref)
-        #expect(m.category == .action)
-        #expect(m.isFromSchool)
-        let c = Calendar.current.dateComponents([.month, .day, .hour], from: m.dueDate!)
-        #expect(c.month == 12 && c.day == 5 && c.hour == 17)
-    }
-
-    @Test func overdueReminder() {
-        let m = mail("【督促】履修登録が未完了の方へ", "まだ完了していません", date: ref)
-        #expect(m.category == .action)
-        #expect(m.looksOverdue)
-    }
-
-    @Test func cancellationWins() {
-        #expect(mail("休講のお知らせ", "12/2 3限は休講です。", date: ref).category == .classChange)
-    }
-
-    @Test func externalAdIsOther() {
-        let m = mail("セール", "今だけ", from: "news@shop.example", date: ref)
-        #expect(m.category == .other)
-        #expect(!m.isFromSchool)
-    }
-
-    @Test func lookalikeDomainIsNotSchool() {
-        #expect(!mail("お知らせ", "", from: "x@evil-shonan-it.ac.jp", date: ref).isFromSchool)
     }
 
     @Test func yearRollsOverForJanuary() {
@@ -141,11 +107,6 @@ import Testing
 
     @Test func noDeadlineWithoutMarker() {
         #expect(DateExtractor.findDeadline(in: "12月5日に説明会を開催します", reference: ref) == nil)
-    }
-
-    @Test func parseFromHeader() {
-        #expect(GmailClient.parseFrom("\"教務課\" <kyomu@sit.shonan-it.ac.jp>") == ("教務課", "kyomu@sit.shonan-it.ac.jp"))
-        #expect(GmailClient.parseFrom("a@b.jp") == ("a@b.jp", "a@b.jp"))
     }
 }
 
@@ -188,18 +149,15 @@ import Testing
     }
 }
 
-@Suite struct LoopbackTests {
-    @Test func receivesAuthorizationCode() async throws {
-        let server = try LoopbackServer()
-        let port = try await server.start()
-        #expect(port > 0)
-        async let result = server.waitForCallback(timeout: 10)
-        let (data, _) = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(port)/?code=abc123&state=xyz")!)
-        #expect(String(data: data, encoding: .utf8)?.contains("連携ができました") == true)
-        let params = try await result
-        #expect(params["code"] == "abc123")
-        #expect(params["state"] == "xyz")
-        server.stop()
+@Suite struct RemovedMailTests {
+    /// メール連携があった版（0.3.x）の設定も読め、保存し直すとメールの項目が消える
+    @Test func oldConfigWithMailLoadsAndDropsMail() throws {
+        var dict = try JSONSerialization.jsonObject(with: JSONEncoder().encode(DefaultConfig.university)) as! [String: Any]
+        dict["mail"] = ["webURL": "https://mail.google.com/", "provider": "googleWorkspace", "googleClientID": "x"]
+        let c = try JSONDecoder().decode(UniversityConfig.self, from: JSONSerialization.data(withJSONObject: dict))
+        #expect(c == DefaultConfig.university)
+        let again = try JSONSerialization.jsonObject(with: JSONEncoder().encode(c)) as! [String: Any]
+        #expect(again["mail"] == nil)
     }
 }
 
@@ -302,20 +260,6 @@ import Testing
     }
 }
 
-@Suite struct FormReceiptTests {
-    @Test func coreTitleStripsDecorations() {
-        #expect(GmailClient.coreTitle("(出席課題) 出席アンケート (締切：11月9日23:59)") == "出席アンケート")
-        #expect(GmailClient.coreTitle("【情】第8回 出席確認") == "第8回出席確認")
-    }
-    @Test func receiptMatchesTitleNearDueDate() {
-        let due = Date(timeIntervalSince1970: 1_800_000_000)
-        let d = Deadline(id: "m-1", title: "(出席課題) 第8回 出席確認 (締切)", course: nil, due: due, url: nil)
-        #expect(GmailClient.hasReceipt(for: d, in: [("「第8回 出席確認」の回答のコピー", due.addingTimeInterval(-3600))]))
-        #expect(!GmailClient.hasReceipt(for: d, in: [("「第8回 出席確認」の回答のコピー", due.addingTimeInterval(-40 * 86400))]))
-        #expect(!GmailClient.hasReceipt(for: d, in: [("「第9回 出席確認」の回答のコピー", due)]))
-    }
-}
-
 /// コースのページで見つけた外部フォーム（Windows 版 core.test.js と同じ例）
 @Suite struct CourseFormsTests {
     @Test func splitsDatedAndUndatedForms() {
@@ -342,7 +286,6 @@ import Testing
         #expect(r.skipped == 1)
         #expect(r.forms.first { $0.id == "f-3" }?.recent == true)
         #expect(r.forms.first { $0.id == "f-16" }?.recent == false)
-        #expect(GmailClient.hasReceipt(title: "第8回 出席確認", due: nil, in: [("「第8回 出席確認」の回答のコピー", .distantPast)]))
     }
 }
 

@@ -1,7 +1,6 @@
 'use strict';
 // 画面確認用の架空データ。実在の授業とは無関係（Mac版 SampleData.swift と同じ内容）。
 
-const { MailClassifier } = require('./parsers');
 
 const H = 3600e3, D = 86400e3;
 
@@ -54,22 +53,4 @@ function campus() {
   };
 }
 
-function mail(trustedDomain, now = Date.now()) {
-  const due = new Date(now + 4 * D);
-  const md = `${due.getMonth() + 1}月${due.getDate()}日`;
-  const raw = [
-    ['学生課', `gakusei@${trustedDomain}`, '【重要】奨学金継続手続きのお願い（サンプル）', `継続願の提出期限は${md}17時までです。必ず手続きしてください。`, -3, true],
-    ['教務課', `kyomu@${trustedDomain}`, '【督促】履修登録が未完了の方へ（サンプル）', '履修登録がまだ完了していません。至急登録してください。', -20, true],
-    ['教務課', `kyomu@${trustedDomain}`, '休講のお知らせ：サンプル講義E（サンプル）', '12月2日3限のサンプル講義Eは休講です。補講日は後日連絡します。', -30, false],
-    ['Moodle', `noreply@moodle2026.${trustedDomain}`, 'サンプル講義A: 新しいフォーラム投稿（サンプル）', '第5回の資料をアップロードしました。', -50, false],
-    ['キャリアセンター', `career@${trustedDomain}`, '就職ガイダンス開催のご案内（サンプル）', '来週水曜日に就職ガイダンスを開催します。', -70, false],
-    ['Example Shop', 'news@shop.example', 'セールのお知らせ（サンプル）', '今だけ20%オフ', -90, false],
-  ];
-  const messages = raw.map((r, i) => MailClassifier.classify({
-    id: `s${i}`, threadId: `s${i}`, subject: r[2], from: r[0], fromAddress: r[1], date: now + r[4] * H, snippet: r[3], unread: r[5],
-    category: 'other', isFromSchool: false, dueDate: null, looksOverdue: false, reasons: [],
-  }, trustedDomain));
-  return { email: `student@${trustedDomain}`, messages, unreadCount: 2 };
-}
-
-module.exports = { moodle, campus, mail };
+module.exports = { moodle, campus };

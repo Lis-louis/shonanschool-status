@@ -7,7 +7,6 @@ struct UniversityConfig: Codable, Equatable, Sendable {
     var moodleLogin: LoginSpec
     var campusSquare: CampusSquareURLs
     var campusLogin: LoginSpec
-    var mail: MailConfig
 }
 
 /// 公式ログインページの入力欄（CSSセレクタ）
@@ -28,52 +27,10 @@ struct CampusSquareURLs: Codable, Equatable, Sendable {
     var attendance: String
 }
 
-enum MailProvider: String, Codable, CaseIterable, Identifiable, Sendable {
-    case unknown, microsoft365, googleWorkspace, other
-    var id: String { rawValue }
-    var label: String {
-        switch self {
-        case .unknown: "未確定"
-        case .microsoft365: "Microsoft 365（Outlook）"
-        case .googleWorkspace: "Google Workspace（Gmail）"
-        case .other: "その他"
-        }
-    }
-}
-
-struct MailConfig: Codable, Equatable, Sendable {
-    var webURL: String
-    var provider: MailProvider
-    /// 大学のGoogleアカウント（ログイン時の候補として渡すだけ）
-    var address: String = ""
-    /// Google Cloud で作った「デスクトップアプリ」の OAuth クライアントID（公開情報。シークレットはキーチェーン）
-    var googleClientID: String = ""
-    /// Gmail の検索条件（Gmail の検索窓と同じ書き方）
-    var searchQuery: String = MailConfig.defaultQuery
-
-    static let defaultQuery = "newer_than:30d -category:promotions -category:social"
-
-    init(webURL: String, provider: MailProvider, address: String = "", googleClientID: String = "", searchQuery: String = MailConfig.defaultQuery) {
-        self.webURL = webURL; self.provider = provider; self.address = address
-        self.googleClientID = googleClientID; self.searchQuery = searchQuery
-    }
-
-    // 古い設定（項目が少ない）も読めるようにする
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        webURL = try c.decode(String.self, forKey: .webURL)
-        provider = try c.decode(MailProvider.self, forKey: .provider)
-        address = try c.decodeIfPresent(String.self, forKey: .address) ?? ""
-        googleClientID = try c.decodeIfPresent(String.self, forKey: .googleClientID) ?? ""
-        searchQuery = try c.decodeIfPresent(String.self, forKey: .searchQuery) ?? MailConfig.defaultQuery
-    }
-}
-
 struct AppPreferences: Codable, Equatable, Sendable {
     var showTodayClasses = true
     var showDeadlines = true
     var showNotices = true
-    var showMail = true
     var deadlineWindowDays = 30
     var notificationsEnabled = false
     var notifyHoursBefore = 24
@@ -97,7 +54,6 @@ struct AppPreferences: Codable, Equatable, Sendable {
         showTodayClasses = v(.showTodayClasses, d.showTodayClasses)
         showDeadlines = v(.showDeadlines, d.showDeadlines)
         showNotices = v(.showNotices, d.showNotices)
-        showMail = v(.showMail, d.showMail)
         deadlineWindowDays = v(.deadlineWindowDays, d.deadlineWindowDays)
         notificationsEnabled = v(.notificationsEnabled, d.notificationsEnabled)
         notifyHoursBefore = v(.notifyHoursBefore, d.notifyHoursBefore)

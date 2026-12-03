@@ -16,6 +16,13 @@
   裏でダウンロード → 画面上部に「再起動して更新」（`app.js` の `updateBanner`）。押さなくても終了時に入れ替わる。
 - 0.3.0 で導入。0.2.0 以前は自動更新がないので、利用者は一度だけ手で入れ直す必要がある。
 
+## メール連携の終了（0.4.0・2026-12-03）
+
+- 大学メール（Gmail）の連携は、新しく作る別のアプリに載せるため、両方の版から削除した。フォームの控えメールでの回答済み判定（`formReceipt`）もなくなった。
+- 以前の版が保存した Google の情報（シークレット・トークン・設定のメール項目）は、更新後の初回起動で一度だけ端末から消す
+  （Mac `AppStore.removeMailData`・`LegacyGoogleSecrets`／Windows `store.js` の `removeMailData`・`deleteLegacyGoogleSecrets`）。Google 側の許可は取り消さない。
+- `TodoCard` は `Views/TodoView.swift`、`DateExtractor` は `Services/DateExtractor.swift` に移した（Moodle で使うため）。
+
 ## Mac 版の配布（2026-11-25 に .pkg 配布をやめ、各自ビルドに切り替え）
 
 - 一度 .pkg（`scripts/build-pkg.sh`・`.github/workflows/release-mac.yml`）で配ったが、署名・公証なしの .pkg は
@@ -56,7 +63,7 @@
   （ホームの通知3件からも外す）。小テストの「もう一度受験する」も受験済みとして扱うよう判定語に追加。
 - Mac 版に同じ変更を入れた（**Mac でビルド済み・画面での確認はまだ**）：
   - `Models/Domain.swift`：`MoodleNotice.status`・`linksToActivity`
-  - `Store/AppStore.swift`：`checkSubmissions` で通知のリンク先も確認（`defer` で控えメールの結果も通知に反映）
+  - `Store/AppStore.swift`：`checkSubmissions` で通知のリンク先も確認
   - `Views/ServicePages.swift`：通知カードを未提出／提出済みに分け、`noticeRow` を追加
   - `Views/HomeView.swift`：提出済みの通知を出さない（`activeNotices` を追加）
   - `Web/Scripts.swift`：判定語に「もう一度受験する」「Re-attempt quiz」
@@ -105,8 +112,8 @@
   - `Web/Scripts.swift`：`moodleCourseForms`・`moodleFetch` は Windows 版と同一の文字列。`MoodleParser.parseCourseForms`・`activityDue`・`cmID`
     → **Windows の swiftc で Domain・Config・MailClassifier・Scripts をコンパイルし、Windows 版のテストと同じ例で同じ結果になることを確認済み**
   - `Models/Domain.swift`：`MoodleForm`、`MoodleSnapshot.calendarDue・forms・formsLoading`、`Course.endDate`
-  - `Services/MailClassifier.swift`：`DateExtractor.findMarked`、`Services/Google/GmailClient.swift`：`hasReceipt(title:due:in:)`
-  - `Store/AppStore.swift`：`checkSubmissions` でカレンダーだけの締切も確認、`scanCourseForms`（裏で実行・`formCache`）・`checkFormReceipts`、`todos` にフォーム（**未ビルド**）
+  - `Services/DateExtractor.swift`：`DateExtractor.findMarked`
+  - `Store/AppStore.swift`：`checkSubmissions` でカレンダーだけの締切も確認、`scanCourseForms`（裏で実行・`formCache`）、`todos` にフォーム（**未ビルド**）
   - `Views/Components.swift`：`FormRow`、`Views/ServicePages.swift`：課題・締切カードにフォームを表示（**未ビルド**）
   - `Tests/CampusHubTests/CampusHubTests.swift`：`CourseFormsTests`（未実行）
 - 確認手順：Moodle 画面の「課題・締切」に Google フォームの提出課題が締切つきで出ること。読み込み直後は「…確認しています…」が出て、しばらくすると増えること。
@@ -114,7 +121,7 @@
 
 ### 2026-11-24：ホームの「やること」を今週の分だけにする
 - Windows 版で実装・実データで確認済み（0.3.3）：`logic.js` の `todos(S, …, { thisWeek: true })`（ホームだけ。Moodle 画面の「課題・締切」は従来どおり全部）。
-  - 受付開始前（notOpenYet）は出さない。「あと○日」（切り捨て）が 8 以上の Moodle の締切は出さない（メール由来は対象外）。
+  - 受付開始前（notOpenYet）は出さない。「あと○日」（切り捨て）が 8 以上の Moodle の締切は出さない。
   - 例外（早めに出ている課題）：締切が先でも、もう提出できる（notSubmitted / form）か、Campus Square の休講（休講ページの表・ポータルの「休講」を含む行）に
     今日〜締切の間のその科目の休講があれば出す。理由欄に「○月○日が休講なので早めに出ている課題です」などと出る。
   - 隠した件数は「あと8日以上先・受付開始前の課題 N件は…」として出し、押すと Moodle 画面へ。
@@ -133,6 +140,6 @@
 - Mac 版に同じ変更を入れた：
   - `Models/Domain.swift`：`enum ThisWeek`（isLater・guessDate・cancellations・cancelledBefore）→ **swiftc でコンパイル・実行し Windows 版と同じ結果を確認済み**
   - `Store/AppStore.swift`：`todos(…, thisWeek:)`（**Mac でビルド済み・画面での確認はまだ**）
-  - `Views/MailView.swift`：`TodoCard(thisWeek:)` と隠した件数の案内、`Views/HomeView.swift`：`TodoCard(limit: 6, thisWeek: true)`（**Mac でビルド済み・画面での確認はまだ**）
+  - `Views/TodoView.swift`：`TodoCard(thisWeek:)` と隠した件数の案内、`Views/HomeView.swift`：`TodoCard(limit: 6, thisWeek: true)`（**Mac でビルド済み・画面での確認はまだ**）
   - `Tests/CampusHubTests/CampusHubTests.swift`：`ThisWeekTests`（Mac で実行・合格）
 - 確認手順：ホームの「やること」に受付開始前・あと8日以上先が出ず、下に「…N件は、Moodle の『課題・締切』で見られます」が出ること。
