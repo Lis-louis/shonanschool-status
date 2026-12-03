@@ -52,6 +52,8 @@ function artwork() {
   for (const n of ['face_calm', 'face_laugh', 'face_smile', 'hero_day', 'hero_night']) {
     try { out[n] = 'data:image/jpeg;base64,' + fs.readFileSync(path.join(dir, `${n}.jpg`)).toString('base64'); } catch {}
   }
+  // 起動の演出のロゴ
+  try { out.lisorizon_logo = 'data:image/png;base64,' + fs.readFileSync(path.join(dir, 'lisorizon_logo.png')).toString('base64'); } catch {}
   return out;
 }
 
@@ -135,7 +137,7 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1000, height: 820, minWidth: 420, minHeight: 560,
     title: 'キャンパスハブ',
-    backgroundColor: dark ? '#0F1530' : '#F6F8FF',
+    backgroundColor: store.prefs.showIntro ? '#000000' : dark ? '#0F1530' : '#F6F8FF',
     autoHideMenuBar: true,
     icon: path.join(__dirname, '..', '..', 'build', 'icon.png'),
     show: false,
@@ -159,7 +161,7 @@ function createWindow() {
     if (/^https?:|^mailto:/i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
-  win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+  win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'), { query: { intro: store.prefs.showIntro ? '1' : '0' } });
   // 裏の読み取り用ウィンドウが残っていても、メインのウィンドウを閉じたら終了する
   win.on('close', () => { for (const b of Object.values(store.browsers)) b.dispose(); });
   win.on('closed', () => { win = null; app.quit(); });

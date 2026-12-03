@@ -4,7 +4,7 @@
 
 # Character Usage Guidelines for "Suzu"
 
-Last updated: November 24, 2026
+Last updated: December 3, 2026
 Rights holder: Lis-louis
 
 > This is an English translation. If it differs from the [Japanese version](CHARACTER_GUIDELINES.md), the Japanese version takes precedence.
@@ -104,7 +104,7 @@ Making a profit using Suzu is prohibited. For example:
 The app's program is under the MIT License, so you may modify and distribute it.
 However, a modified version is **not the official version**, so before distributing it you must:
 
-- Remove all Suzu assets (everything listed in Section 1)
+- Remove all Suzu assets (everything listed in Section 1) and the lisorizon logo (Section 7)
 - Not use the name "Suzu" or "鈴", or her design, in the app's name, icon, description, etc.
 - Not present it in any way that could be mistaken for the official version
 
@@ -120,3 +120,11 @@ For the icon, replace `icon/campus-hub.svg` and rebuild it (see the [README](REA
 - If Suzu is used in violation of these guidelines, the rights holder may request that it be taken down or deleted.
 - These guidelines may change without notice. The updated guidelines apply from the time they change.
 - For Suzu herself, the Character Usage Guidelines in the [Suzu repository](https://github.com/Lis-louis/suzu-desktop-focus) say the same thing.
+
+## 7. The lisorizon logo
+
+The lisorizon logo (`Sources/CampusHub/Resources/Appearance/lisorizon_logo.png`, including edited versions and as shown inside the app) is also **not covered by the MIT License**. All rights belong to Lis-louis.
+
+- You may use this app (the official version) and share non-monetized screenshots or videos of it in which the logo appears.
+- Reposting or redistributing the logo, reusing it in other works or services, commercial use, and AI training are prohibited.
+- If you distribute a modified version, delete the logo image (without it, the startup animation is not shown).

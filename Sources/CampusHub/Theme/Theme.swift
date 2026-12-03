@@ -53,9 +53,9 @@ enum Artwork {
         return Bundle.module
     }()
 
-    static func image(_ name: String) -> NSImage? {
+    static func image(_ name: String, ext: String = "jpg") -> NSImage? {
         if let hit = cache[name] { return hit }
-        let img = bundle.url(forResource: name, withExtension: "jpg", subdirectory: "Appearance").flatMap(NSImage.init(contentsOf:))
+        let img = bundle.url(forResource: name, withExtension: ext, subdirectory: "Appearance").flatMap(NSImage.init(contentsOf:))
         cache[name] = img
         return img
     }

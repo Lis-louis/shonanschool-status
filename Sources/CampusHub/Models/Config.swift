@@ -43,6 +43,8 @@ struct AppPreferences: Codable, Equatable, Sendable {
     var themeOfficialPages = true
     /// カレンダーに毎週の時間割を表示する
     var showTimetableInCalendar = true
+    /// 起動したときに lisorizon の演出を出す
+    var showIntro = true
 
     init() {}
 
@@ -62,6 +64,7 @@ struct AppPreferences: Codable, Equatable, Sendable {
         sameCredentials = v(.sameCredentials, d.sameCredentials)
         themeOfficialPages = v(.themeOfficialPages, d.themeOfficialPages)
         showTimetableInCalendar = v(.showTimetableInCalendar, d.showTimetableInCalendar)
+        showIntro = v(.showIntro, d.showIntro)
     }
 }
 

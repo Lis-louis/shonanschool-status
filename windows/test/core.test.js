@@ -177,6 +177,17 @@ test('0.3.x の設定からメールの項目が除かれる', () => {
   assert.ok(!('mail' in m));
 });
 
+// 起動の演出（Mac 版・鈴 AI と同じ時刻）
+test('起動の演出：時刻の順番と長さ', () => {
+  const { IntroTimeline: I, introUnit } = require('../src/renderer/intro');
+  const t = I.standard;
+  assert.ok(t.stars < t.beam && t.beam < t.rings && t.rings < t.logo && t.logo < t.words && t.words < t.tagline && t.tagline < t.bloom && t.bloom < t.reveal);
+  assert.ok(I.flashes(t) && I.total(t) <= 5);
+  assert.ok(!I.flashes(I.reduced) && I.total(I.reduced) <= 1.8);
+  assert.deepEqual([0, 1, 2].map(i => Math.round(introUnit(i, 11) * 1e6)), [566139, 960594, 950318]);
+  assert.equal(mergeDefaults(DEFAULT_PREFS, {}).showIntro, true);
+});
+
 // 画面側の計算
 test('時間割：空きコマを除く', () => {
   const tt = { days: ['月', '火'], periods: [{ label: '1限', byDay: { 月: '講義A\n1号館', 火: '' } }, { label: '2限', byDay: { 月: '-', 火: '演習B' } }] };

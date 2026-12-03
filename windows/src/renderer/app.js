@@ -1,5 +1,5 @@
 'use strict';
-/* global hub, icon, esc, Fmt, remainingText, urgency, startOfDay, sameDay, monthKey, Importance, Timetable, SubmissionStatus,
+/* global hub, Intro, icon, esc, Fmt, remainingText, urgency, startOfDay, sameDay, monthKey, Importance, Timetable, SubmissionStatus,
    todos, calendarItems, validURL, isPlaceholder */
 // 画面（Mac版の SwiftUI の各 View と同じ構成）。状態はメインプロセスから受け取り、操作は hub.act() で送る。
 
@@ -496,7 +496,7 @@ function settingsView() {
       + `<div class="row"><span style="flex:1">通知のタイミング</span>${sel('notifyHoursBefore', [[1, '1時間前'], [3, '3時間前'], [12, '12時間前'], [24, '24時間前'], [48, '48時間前']])}</div>`
       + `<div class="small">通知はキャンパスハブを起動している間だけ届きます（Windowsの通知センターに出ます）。</div><div class="row">${btn('通知を試す', 'testNotification')}</div>`,
   });
-  html += card({ title: 'その他', ic: 'masks', body: toggle('サンプルデータで表示を確認する', 'useSampleData') });
+  html += card({ title: 'その他', ic: 'masks', body: toggle('起動の演出を出す', 'showIntro') + toggle('サンプルデータで表示を確認する', 'useSampleData') });
   html += card({
     title: 'アプリ', ic: 'sparkles',
     body: `<div class="row"><span style="flex:1">バージョン ${esc(S.appVersion ?? '')}</span>${btn(icon('refresh') + 'アップデートを確認', 'checkUpdate')}</div>`
@@ -752,12 +752,13 @@ hub.onState(s => {
 hub.onNavigate(s => navigate(s));
 
 hub.init().then(r => {
-  if (!r) return;
+  if (!r) return Intro.close();
   S = r.state;
   ART = r.artwork ?? {};
   document.documentElement.dataset.platform = r.platform;
   if (r.section) V.selection = r.section;
   render();
+  Intro.play(ART.lisorizon_logo);
   // 1分ごとに「あと○時間」などを描き直す
   setInterval(() => { if (!composing) render(); }, 60000);
-});
+}).catch(e => { Intro.close(); throw e; });

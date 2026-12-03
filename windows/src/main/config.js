@@ -35,6 +35,7 @@ const DEFAULT_PREFS = Object.freeze({
   sameCredentials: true, // Campus Square も Moodle と同じID・パスワードを使う
   themeOfficialPages: true, // アプリ内ブラウザで大学のページに鈴テーマの配色を少しだけ重ねる
   showTimetableInCalendar: true,
+  showIntro: true, // 起動したときに lisorizon の演出を出す
 });
 
 /** 保存済みの値に、増えた項目の初期値を足す（古い設定も読めるように） */

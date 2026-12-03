@@ -24,6 +24,7 @@
 - **In-app browser**: download course materials and upload assignment files. Links outside the university's domain open in your default browser.
 - **Built for each OS**: SwiftUI on Mac, Electron on Windows (`windows/`). Same screens, same way of reading pages.
 - **Safety first**: passwords are stored only in the OS's secure storage (Keychain / DPAPI). Nothing read from the sites is written to disk.
+- **Startup animation**: the lisorizon logo animation plays at launch and leads straight into the app (click to skip; can be turned off in Settings).
 - **Day / night theme**: Suzu's artwork and the colors follow your OS's light / dark appearance.
 
 ## Install
@@ -214,6 +215,7 @@ Once it is published, installed Windows copies show "Restart to update". The Mac
 ```
 Sources/CampusHub/        Mac version (SwiftUI)
 ├─ App.swift              launch, sidebar, overall layout
+├─ Intro/                 startup animation (same as Suzu AI)
 ├─ Config/                per-university defaults
 ├─ Models/                settings, data types, URL validation
 ├─ Services/              Keychain, notifications, date reading, sample data
@@ -271,6 +273,7 @@ Code and character are licensed separately.
 | What | License |
 |---|---|
 | Code (`Sources/`, `Tests/`, `windows/`, `scripts/`, etc.) | [MIT License](LICENSE) |
+| **The lisorizon logo** (`Sources/CampusHub/Resources/Appearance/lisorizon_logo.png`) | Not covered by the MIT License; reposting, redistribution and reuse are not allowed ([guidelines](CHARACTER_GUIDELINES.en.md#7-the-lisorizon-logo)) |
 | The character Suzu (name, design, images in `Sources/CampusHub/Resources/Appearance/`, icons containing her artwork) | [Character Usage Guidelines](CHARACTER_GUIDELINES.en.md) |
 
 You may draw and share non-commercial fan art of Suzu, with credit.
@@ -281,7 +284,7 @@ The following are not allowed:
 - Commercial use
 - Using Suzu for AI training
 
-If you distribute a modified version of the app, remove all of Suzu's images and icons (it is no longer the official version).
+If you distribute a modified version of the app, remove all of Suzu's images and icons and the lisorizon logo (it is no longer the official version).
 
 ```
 Character "Suzu" © Lis-louis

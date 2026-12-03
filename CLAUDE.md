@@ -23,6 +23,13 @@
   （Mac `AppStore.removeMailData`・`LegacyGoogleSecrets`／Windows `store.js` の `removeMailData`・`deleteLegacyGoogleSecrets`）。Google 側の許可は取り消さない。
 - `TodoCard` は `Views/TodoView.swift`、`DateExtractor` は `Services/DateExtractor.swift` に移した（Moodle で使うため）。
 
+## 起動の演出（0.5.0・2026-12-03）
+
+- 鈴 AI（`../suzu_ai` の `Sources/SuzuLook`）と同じ lisorizon の演出。Mac は `Sources/CampusHub/Intro/`（コピー）、Windows は `renderer/intro.js`（canvas で描き直し）。
+  時刻やばらつきは両方で同じ値（テストあり）。鈴 AI 側を変えたら、ここも両方直す。
+- 起動につき一度だけ（Mac `AppStore.introVisible`、Windows は `?intro=1`）。設定は `showIntro`。ロゴの画像が無い・演出に失敗したときは出さずにアプリへ入る。
+- ロゴ `lisorizon_logo.png` は MIT License の対象外（ガイドライン 7章）。ロゴ用のフォントはこのリポジトリに入れない。
+
 ## Mac 版の配布（2026-11-25 に .pkg 配布をやめ、各自ビルドに切り替え）
 
 - 一度 .pkg（`scripts/build-pkg.sh`・`.github/workflows/release-mac.yml`）で配ったが、署名・公証なしの .pkg は

@@ -149,6 +149,27 @@ import Testing
     }
 }
 
+/// 起動の演出（鈴 AI と同じ時刻）
+@Suite struct IntroTimelineTests {
+    @Test func orderAndLength() {
+        let t = IntroTimeline.standard
+        #expect(t.stars < t.beam && t.beam < t.rings && t.rings < t.logo && t.logo < t.words && t.words < t.tagline)
+        #expect(t.tagline < t.bloom && t.bloom < t.reveal && t.flashes && t.total <= 5)
+    }
+    @Test func reducedDoesNotFlash() {
+        #expect(!IntroTimeline.reduced.flashes && IntroTimeline.reduced.total <= 1.8)
+        #expect(IntroTimeline.choose(reduceMotion: true) == .reduced)
+    }
+    /// Windows 版の intro.js と同じ値
+    @Test func sameScatterAsWindows() {
+        #expect((0..<3).map { Int(Drift.unit($0, 11) * 1_000_000 + 0.5) } == [566139, 960594, 950318])
+    }
+    @Test @MainActor func introIsOnByDefaultAndLogoExists() throws {
+        #expect(try JSONDecoder().decode(AppPreferences.self, from: Data("{}".utf8)).showIntro)
+        #expect(Artwork.image("lisorizon_logo", ext: "png") != nil)
+    }
+}
+
 @Suite struct RemovedMailTests {
     /// メール連携があった版（0.3.x）の設定も読め、保存し直すとメールの項目が消える
     @Test func oldConfigWithMailLoadsAndDropsMail() throws {

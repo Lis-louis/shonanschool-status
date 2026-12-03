@@ -68,6 +68,7 @@ struct SettingsView: View {
             }
 
             Card(title: "その他", symbol: "theatermasks") {
+                Toggle("起動の演出を出す", isOn: $store.prefs.showIntro)
                 Toggle("サンプルデータで表示を確認する", isOn: $store.prefs.useSampleData)
             }
 

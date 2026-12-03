@@ -18,7 +18,7 @@ struct CampusHubApp: App {
             CommandGroup(after: .toolbar) {
                 Button("更新") { Task { await store.refresh() } }.keyboardShortcut("r")
                 Divider()
-                // Windows 版と同じ ⌘1〜6 で画面を切り替える
+                // Windows 版と同じ ⌘1〜5 で画面を切り替える
                 ForEach(Array(AppSection.allCases.enumerated()), id: \.element) { i, s in
                     Button(s.title) { store.selection = s }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
                 }
@@ -49,6 +49,30 @@ struct RootView: View {
 
     var body: some View {
         let palette = scheme == .dark ? Palette.night : Palette.day
+        ZStack {
+            main
+                .accessibilityHidden(store.introVisible)
+            if store.introVisible, let logo = Artwork.image("lisorizon_logo", ext: "png") {
+                IntroView(logo: Image(nsImage: logo), onReveal: { _ in }, onFinish: { store.introVisible = false })
+                    .zIndex(1)
+            }
+        }
+        .environment(\.palette, palette)
+        .foregroundStyle(palette.ink)
+        .background(palette.background)
+        .frame(minWidth: 400, minHeight: 560)
+        .task {
+            // 起動時に開く画面（例: open -a キャンパスハブ --args --section calendar）
+            let args = ProcessInfo.processInfo.arguments
+            if let i = args.firstIndex(of: "--section"), i + 1 < args.count, let s = AppSection(rawValue: args[i + 1]) {
+                store.selection = s
+            }
+            store.updater.start()
+            await store.refresh()
+        }
+    }
+
+    private var main: some View {
         GeometryReader { geo in
             HStack(spacing: 0) {
                 Sidebar(compact: geo.size.width < 720)
@@ -70,19 +94,6 @@ struct RootView: View {
                     if let t = store.toast { Toast(text: t) { store.toast = nil } }
                 }
             }
-        }
-        .environment(\.palette, palette)
-        .foregroundStyle(palette.ink)
-        .background(palette.background)
-        .frame(minWidth: 400, minHeight: 560)
-        .task {
-            // 起動時に開く画面（例: open -a キャンパスハブ --args --section calendar）
-            let args = ProcessInfo.processInfo.arguments
-            if let i = args.firstIndex(of: "--section"), i + 1 < args.count, let s = AppSection(rawValue: args[i + 1]) {
-                store.selection = s
-            }
-            store.updater.start()
-            await store.refresh()
         }
     }
 }

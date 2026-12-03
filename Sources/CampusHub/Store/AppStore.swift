@@ -58,6 +58,8 @@ final class AppStore {
 
     var moodle: LoadState<MoodleSnapshot> = .loading
     var campus: LoadState<CampusSnapshot> = .loading
+    /// 起動の演出を出しているか（起動につき一度だけ。ウィンドウを開き直しても出さない）
+    var introVisible = false
     var lastUpdated: Date?
     var isRefreshing = false
     var toast: String?
@@ -105,6 +107,7 @@ final class AppStore {
         refreshSavedUsernames()
         removeMailData()
         updater.store = self
+        introVisible = pr.showIntro && Artwork.image("lisorizon_logo", ext: "png") != nil
     }
 
     func browser(for s: PortalService) -> BrowserController { s == .moodle ? moodleBrowser : campusBrowser }

@@ -23,6 +23,7 @@
 - **アプリ内ブラウザ**：教材のダウンロード、課題ファイルのアップロードに対応。大学のドメイン外のリンクは既定のブラウザで開く
 - **それぞれの OS 向け**：Mac 版は SwiftUI、Windows 版は Electron（`windows/`）。画面と読み取り方は同じ
 - **安全第一**：パスワードは OS の安全な保存場所（キーチェーン／DPAPI）だけに保存。読み取った内容はファイルに残さない
+- **起動の演出**：起動すると lisorizon のロゴの演出が流れ、そのままアプリに入る（クリックで飛ばせる。**設定 → その他** で出さないようにもできる）
 - **昼／夜のテーマ**：OS の外観（ライト／ダーク）に合わせて鈴の画像と配色が切り替わる
 
 ## インストール
@@ -213,6 +214,7 @@ swift test                         # 単体テスト
 ```
 Sources/CampusHub/        Mac 版（SwiftUI）
 ├─ App.swift              起動・サイドバー・全体の配置
+├─ Intro/                 起動の演出（鈴 AI と同じもの）
 ├─ Config/                大学ごとの初期値
 ├─ Models/                設定・データ型・URL 検証
 ├─ Services/              キーチェーン、通知、日付の読み取り、サンプルデータ
@@ -269,6 +271,7 @@ scripts/                  Mac 版 .app / Windows 版 .exe のビルドスクリ�
 | 対象 | ライセンス |
 |---|---|
 | プログラム（`Sources/`、`Tests/`、`windows/`、`scripts/` など） | [MIT License](LICENSE) |
+| **lisorizon のロゴ**（`Sources/CampusHub/Resources/Appearance/lisorizon_logo.png`） | MIT License の対象外。転載・再配布・流用はできません（[ガイドライン](CHARACTER_GUIDELINES.md#7-lisorizon-のロゴ)） |
 | キャラクター「鈴」（名前・デザイン・`Sources/CampusHub/Resources/Appearance/` の画像・鈴の絵が入ったアイコン） | [キャラクター利用ガイドライン](CHARACTER_GUIDELINES.md) |
 
 鈴のファンアートは、クレジット表記をすれば非営利で自由に描いて公開できます。
@@ -279,7 +282,7 @@ scripts/                  Mac 版 .app / Windows 版 .exe のビルドスクリ�
 - 商用利用
 - AI の学習への利用
 
-改造版のアプリを配布するときは、鈴の画像とアイコンをすべて削除してください（公式版ではなくなるため）。
+改造版のアプリを配布するときは、鈴の画像とアイコン、lisorizon のロゴをすべて削除してください（公式版ではなくなるため）。
 
 ```
 キャラクター「鈴」© Lis-louis
