@@ -1,5 +1,5 @@
 'use strict';
-/* global hub, Intro, icon, esc, Fmt, remainingText, urgency, startOfDay, sameDay, monthKey, Importance, Timetable, SubmissionStatus,
+/* global hub, Intro, Sky, icon, esc, Fmt, remainingText, urgency, startOfDay, sameDay, monthKey, Importance, Timetable, SubmissionStatus,
    todos, calendarItems, validURL, isPlaceholder */
 // 画面（Mac版の SwiftUI の各 View と同じ構成）。状態はメインプロセスから受け取り、操作は hub.act() で送る。
 
@@ -759,6 +759,7 @@ hub.init().then(r => {
   if (r.section) V.selection = r.section;
   render();
   Intro.play(ART.lisorizon_logo);
+  Sky.start();
   // 1分ごとに「あと○時間」などを描き直す
   setInterval(() => { if (!composing) render(); }, 60000);
 }).catch(e => { Intro.close(); throw e; });

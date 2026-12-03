@@ -30,6 +30,11 @@
 - 起動につき一度だけ（Mac `AppStore.introVisible`、Windows は `?intro=1`）。設定は `showIntro`。ロゴの画像が無い・演出に失敗したときは出さずにアプリへ入る。
 - ロゴ `lisorizon_logo.png` は MIT License の対象外（ガイドライン 7章）。ロゴ用のフォントはこのリポジトリに入れない。
 
+## 全画面の背景（星と花びら・0.6.0・2026-12-03）
+
+- 起動の演出と同じ星・花びらに、光の粒と十字のきらめきを足したもの。Mac `Intro/HomeSky.swift`、Windows `renderer/sky.js`（数・色・計算は同じ）。
+  全画面で、カードの後ろに描く。コマ数は画面の更新速度に合わせる（起動の演出も同じ。鈴 AI からのコピーのうち、コマ数の上限だけ外した）。動きを減らす設定・ほかのアプリを使っているあいだ・起動の演出中は動かさない。
+
 ## Mac 版の配布（2026-11-25 に .pkg 配布をやめ、各自ビルドに切り替え）
 
 - 一度 .pkg（`scripts/build-pkg.sh`・`.github/workflows/release-mac.yml`）で配ったが、署名・公証なしの .pkg は

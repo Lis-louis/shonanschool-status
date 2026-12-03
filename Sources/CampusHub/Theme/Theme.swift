@@ -152,12 +152,14 @@ struct SoftBar: View {
 /// ふわっとした背景（淡い色の玉）
 struct DreamyBackground: View {
     @Environment(\.palette) private var p
+    var skyPaused = false
     var body: some View {
         ZStack {
             p.background
             Circle().fill(p.accent2.opacity(0.18)).frame(width: 420).blur(radius: 90).offset(x: 320, y: -260)
             Circle().fill(p.blush.opacity(0.14)).frame(width: 360).blur(radius: 90).offset(x: -300, y: 280)
             Circle().fill(p.accent.opacity(0.10)).frame(width: 300).blur(radius: 80).offset(x: 60, y: 120)
+            HomeSky(paused: skyPaused)
         }.ignoresSafeArea()
     }
 }

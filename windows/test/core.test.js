@@ -188,6 +188,14 @@ test('起動の演出：時刻の順番と長さ', () => {
   assert.equal(mergeDefaults(DEFAULT_PREFS, {}).showIntro, true);
 });
 
+test('ホームの背景：きらめきは 0〜1', () => {
+  const { introUnit } = require('../src/renderer/intro');
+  globalThis.introUnit = introUnit;
+  const { skyGlint } = require('../src/renderer/sky');
+  for (let i = 0; i < 22; i++) for (let t = 0; t < 20; t += 0.25) { const g = skyGlint(i, t); assert.ok(g >= 0 && g <= 1); }
+  assert.equal(skyGlint(0, 1, true), skyGlint(0, 5, true));
+});
+
 // 画面側の計算
 test('時間割：空きコマを除く', () => {
   const tt = { days: ['月', '火'], periods: [{ label: '1限', byDay: { 月: '講義A\n1号館', 火: '' } }, { label: '2限', byDay: { 月: '-', 火: '演習B' } }] };

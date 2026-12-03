@@ -24,6 +24,7 @@
 - **In-app browser**: download course materials and upload assignment files. Links outside the university's domain open in your default browser.
 - **Built for each OS**: SwiftUI on Mac, Electron on Windows (`windows/`). Same screens, same way of reading pages.
 - **Safety first**: passwords are stored only in the OS's secure storage (Keychain / DPAPI). Nothing read from the sites is written to disk.
+- **Stars and petals background**: the same stars and petals as the startup animation drift behind every screen (paused while you use another app).
 - **Startup animation**: the lisorizon logo animation plays at launch and leads straight into the app (click to skip; can be turned off in Settings).
 - **Day / night theme**: Suzu's artwork and the colors follow your OS's light / dark appearance.
 

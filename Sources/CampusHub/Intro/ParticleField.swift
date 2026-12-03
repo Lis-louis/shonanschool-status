@@ -14,7 +14,7 @@ public struct ParticleField: View {
     }
 
     public var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: paused || reduceMotion)) { context in
+        TimelineView(.animation(paused: paused || reduceMotion)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             Canvas { canvas, size in
                 for i in 0..<count {

@@ -48,9 +48,9 @@ const Intro = (() => {
   }
   function dot(c, x, y, r) { c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill(); }
 
-  function stars(c, w, h, time, alpha, still) {
-    c.fillStyle = PALE(1);
-    for (let i = 0; i < 110; i++) {
+  function stars(c, w, h, time, alpha, still, count = 110, color = PALE(1)) {
+    c.fillStyle = color;
+    for (let i = 0; i < count; i++) {
       const cc = introUnit(i, 3), d = introUnit(i, 4);
       const tw = 0.5 + 0.5 * Math.sin(time * (0.6 + 1.4 * cc) + d * 6.28);
       c.globalAlpha = alpha * (still ? 0.6 : 0.2 + 0.8 * tw);
@@ -59,9 +59,9 @@ const Intro = (() => {
     c.globalAlpha = 1;
   }
 
-  function petals(c, w, h, time, alpha) {
+  function petals(c, w, h, time, alpha, count = 16, color = 'rgb(153,196,255)') {
     if (alpha <= 0) return;
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < count; i++) {
       const a = introUnit(i, 1), b = introUnit(i, 2), cc = introUnit(i, 3), d = introUnit(i, 4);
       const progress = fract(time / (14 + 12 * b) + cc);
       const swing = Math.sin(time * (0.7 + 0.5 * d) + a * 6.28);
@@ -72,7 +72,7 @@ const Intro = (() => {
       c.translate(fract(a + sway + 0.08 * progress) * w, (-0.05 + 1.1 * progress) * h);
       c.rotate(a * 6.28 + 0.9 * swing + time * (0.15 + 0.25 * b));
       c.scale(Math.max(0.12, Math.abs(flip)), 1);
-      c.fillStyle = 'rgb(153,196,255)'; petalPath(c, s); c.fill();
+      c.fillStyle = color; petalPath(c, s); c.fill();
       c.fillStyle = 'rgba(255,255,255,.35)'; c.beginPath(); c.ellipse(0, 0, s * 0.05, s * 0.55, 0, 0, TAU); c.fill();
       c.restore();
     }
@@ -264,7 +264,7 @@ const Intro = (() => {
     } catch (e) { console.error(e); close(); } // 演出が出せなくても、アプリは必ず使えるようにする
   }
 
-  return { prepare, play, close };
+  return { prepare, play, close, stars, petals };
 })();
 
 if (typeof module !== 'undefined') module.exports = { IntroTimeline, introUnit };

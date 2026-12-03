@@ -58,7 +58,7 @@ public struct IntroView: View {
     }
 
     public var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: finished)) { context in
+        TimelineView(.animation(paused: finished)) { context in
             let t = context.date.timeIntervalSince(start)
             let tl = timeline
             // ふつうは光が引くときに消える。飛ばしたら、その時の画面のまま静かに消える（真っ白に光らせない）

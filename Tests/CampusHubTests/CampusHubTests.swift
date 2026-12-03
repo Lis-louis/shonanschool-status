@@ -164,6 +164,12 @@ import Testing
     @Test func sameScatterAsWindows() {
         #expect((0..<3).map { Int(Drift.unit($0, 11) * 1_000_000 + 0.5) } == [566139, 960594, 950318])
     }
+    @Test @MainActor func homeGlintsStayInRange() {
+        for i in 0..<22 {
+            for t in stride(from: 0.0, to: 20, by: 0.25) { #expect((0...1).contains(HomeSky.glint(i, time: t))) }
+        }
+        #expect(HomeSky.glint(0, time: 1, still: true) == HomeSky.glint(0, time: 5, still: true))
+    }
     @Test @MainActor func introIsOnByDefaultAndLogoExists() throws {
         #expect(try JSONDecoder().decode(AppPreferences.self, from: Data("{}".utf8)).showIntro)
         #expect(Artwork.image("lisorizon_logo", ext: "png") != nil)

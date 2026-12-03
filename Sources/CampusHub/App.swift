@@ -77,7 +77,7 @@ struct RootView: View {
             HStack(spacing: 0) {
                 Sidebar(compact: geo.size.width < 720)
                 ZStack(alignment: .bottom) {
-                    DreamyBackground()
+                    DreamyBackground(skyPaused: store.introVisible)
                     Group {
                         switch store.selection {
                         case .home: HomeView()
