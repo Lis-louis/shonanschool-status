@@ -181,6 +181,8 @@ final class AppStore {
 
     func toggleDone(_ id: String) {
         if doneIDs.contains(id) { doneIDs.remove(id) } else { doneIDs.insert(id) }
+        // 「完了」にした締切は通知しない（戻したらまた通知する）
+        if prefs.notificationsEnabled { Task { await updateNotifications() } }
     }
 
     /// コースを「コース（教材）」の一覧から外す・戻す
@@ -246,6 +248,19 @@ final class AppStore {
     static func monthKey(_ date: Date, calendar: Calendar = .current) -> String {
         let c = calendar.dateComponents([.year, .month], from: date)
         return String(format: "%04d-%02d", c.year ?? 0, c.month ?? 0)
+    }
+
+    /// 更新のあとに読み直す月：今月と、それまでに読み込んでいた月（"2026-12" の形）。今月が先
+    static func monthsToReload(loaded keys: [String], now: Date = .now, calendar: Calendar = .current) -> [Date] {
+        let current = calendar.date(from: calendar.dateComponents([.year, .month], from: now))!
+        var out = [current], seen: Set<String> = [monthKey(current, calendar: calendar)]
+        for k in keys.sorted() where !seen.contains(k) {
+            let p = k.split(separator: "-").compactMap { Int($0) }
+            guard p.count == 2, let d = calendar.date(from: DateComponents(year: p[0], month: p[1], day: 1)) else { continue }
+            seen.insert(k)
+            out.append(d)
+        }
+        return out
     }
 
     func loadMonth(_ date: Date, force: Bool = false) async {
@@ -326,9 +341,11 @@ final class AppStore {
         // コースのページを見て回るのは時間がかかる（URL の活動が数百件）ので、締切を先に出してから裏で行う
         if moodle.value != nil { Task { await scanCourseForms() } }
         campus = await c
+        // 読み込み済みの月（カレンダーで開いた来月など）も読み直す。今月だけにすると、開いている月の予定が消えたままになる
+        let months = Self.monthsToReload(loaded: Array(monthItems.keys))
         monthItems = [:]
         lastUpdated = .now
-        await loadMonth(.now)
+        for m in months { await loadMonth(m) }
         await updateNotifications()
     }
 
@@ -528,7 +545,7 @@ final class AppStore {
             return
         }
         if await DeadlineNotifier.requestAuthorization() {
-            let upcoming = (moodle.value?.deadlines ?? []).filter { $0.due > .now && $0.needsAction && !$0.status.isDone }
+            let upcoming = (moodle.value?.deadlines ?? []).filter { $0.due > .now && $0.needsAction && !$0.status.isDone && !doneIDs.contains($0.id) }
             await DeadlineNotifier.reschedule(upcoming, hoursBefore: prefs.notifyHoursBefore)
         }
     }

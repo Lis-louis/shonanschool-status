@@ -19,6 +19,13 @@ const failed = message => ({ state: 'failed', message });
 
 const monthKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 
+/** 更新のあとに読み直す月：今月と、それまでに読み込んでいた月（"2026-12" の形）。[[年, 月]]、今月が先 */
+function monthsToReload(keys, now = new Date()) {
+  const cur = monthKey(now);
+  const rest = [...new Set(keys)].filter(k => k !== cur && /^\d{4}-\d{2}$/.test(k)).sort();
+  return [cur, ...rest].map(k => k.split('-').map(Number));
+}
+
 /** 診断ログのファイル（%APPDATA%\キャンパスハブ\logs\diagnostics.log）。ID・パスワード・内容は書かない */
 const DiagFile = {
   get path() { return path.join(app.getPath('logs'), 'diagnostics.log'); },
@@ -278,10 +285,11 @@ class AppStore {
       const m = this.fetchMoodle().then(v => { this.moodle = v; this.emit(); });
       const c = this.fetchCampus().then(v => { this.campus = v; this.emit(); });
       await Promise.all([m, c]);
+      // 読み込み済みの月（カレンダーで開いた来月など）も読み直す。今月だけにすると、開いている月の予定が消えたままになる
+      const months = monthsToReload(Object.keys(this.monthItems));
       this.monthItems = {};
       this.lastUpdated = Date.now();
-      const now = new Date();
-      await this.loadMonth(now.getFullYear(), now.getMonth() + 1);
+      for (const [y, mon] of months) await this.loadMonth(y, mon);
       this.updateNotifications();
     } finally {
       this.isRefreshing = false;
@@ -505,4 +513,4 @@ class AppStore {
   }
 }
 
-module.exports = { AppStore, monthKey, DiagFile };
+module.exports = { AppStore, monthKey, monthsToReload, DiagFile };

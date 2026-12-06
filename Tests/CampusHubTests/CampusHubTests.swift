@@ -348,3 +348,15 @@ import Testing
         #expect(UpdateCheck.pick([release("v0.4.0-beta")], current: "0.3.6") == nil)
     }
 }
+
+@MainActor @Suite struct MonthReloadTests {
+    @Test func reloadsCurrentAndPreviouslyLoadedMonths() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 7))!
+        let keys = { (ds: [Date]) in ds.map { AppStore.monthKey($0, calendar: cal) } }
+        #expect(keys(AppStore.monthsToReload(loaded: [], now: now, calendar: cal)) == ["2026-12"])
+        #expect(keys(AppStore.monthsToReload(loaded: ["2027-01", "2026-12", "2026-11", "x"], now: now, calendar: cal))
+                == ["2026-12", "2026-11", "2027-01"])
+    }
+}

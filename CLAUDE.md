@@ -52,6 +52,13 @@
 - **未確認**：お知らせの表示。`APP_VERSION=0.3.5 ./scripts/build-app.sh --install` で古い版として入れ、起動10秒後にバナーが出て
   2つのボタンで Release と README が開くこと。
 
+## 保守の修正（0.6.2・2026-12-07）
+
+- 「更新」のあと、カレンダーの Moodle の予定を今月だけ読み直していたため、来月などを開いたまま更新するとその月の予定が消えたままだった。
+  読み込み済みの月も読み直す（Mac `AppStore.monthsToReload`／Windows `store.js` の `monthsToReload`、テストあり）。
+- Mac 版の締切の通知が、「完了」にしたやることも通知していた（Windows 版は出さない）。`doneIDs` を除き、「完了」の切り替えで予定を入れ直す。
+- **未確認**：画面での確認（カレンダーで来月を開いて ⌘R → 予定が残ること／Mac で「完了」にした締切の通知が来ないこと）。
+
 ## Mac で確認が必要な変更（Windows 上で書いたもの）
 
 以下の Swift の変更は Windows 上で書いたもの。2026-11-24 に Mac で `swift build`・`swift test`（38件）・`scripts/build-app.sh` が通り、

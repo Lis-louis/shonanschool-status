@@ -392,3 +392,10 @@ test('休講・補講・教室変更は「その日だけ」と分かる書き�
   assert.equal(CL.detail('休講', 'H402講義室'), 'この日の授業はありません');
   assert.match(CL.note, /1回だけ/);
 });
+
+test('更新のあとは、今月に加えて読み込んでいた月も読み直す（カレンダーで開いている来月の予定が消えない）', () => {
+  const { monthsToReload } = require('../src/main/store');
+  const now = new Date(2026, 11, 7);
+  assert.deepEqual(monthsToReload([], now), [[2026, 12]]);
+  assert.deepEqual(monthsToReload(['2027-01', '2026-12', '2026-11', 'x'], now), [[2026, 12], [2026, 11], [2027, 1]]);
+});
