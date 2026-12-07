@@ -67,6 +67,8 @@ struct SettingsView: View {
                 }
             }
 
+            APISettingsCard()
+
             Card(title: "その他", symbol: "theatermasks") {
                 Toggle("起動の演出を出す", isOn: $store.prefs.showIntro)
                 Toggle("サンプルデータで表示を確認する", isOn: $store.prefs.useSampleData)
@@ -191,6 +193,96 @@ private struct DiagnosticsCard: View {
                     store.toast = "診断ログをコピーしました"
                 }.buttonStyle(SoftButtonStyle())
             }
+        }
+    }
+}
+
+
+/// 外のアプリ向けの API（LocalAPI.swift）。鍵は作ったときに一度だけ見せる
+private struct APISettingsCard: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.palette) private var p
+    @State private var newName = ""
+    @State private var shown: (name: String, token: String)?
+    @State private var revoke: LocalAPI.Token?
+
+    var body: some View {
+        @Bindable var store = store
+        Card(title: "外のアプリとつなぐ（API）", symbol: "point.3.connected.trianglepath.dotted") {
+            Toggle("API を使う", isOn: $store.prefs.apiEnabled)
+            Toggle("同じ Wi-Fi の中のほかの端末からも使えるようにする", isOn: $store.prefs.apiLAN).disabled(!store.prefs.apiEnabled)
+            HStack {
+                Text("ポート")
+                TextField("ポート", value: $store.prefs.apiPort, format: .number.grouping(.never)).frame(width: 90)
+            }
+            .disabled(!store.prefs.apiEnabled)
+            if let err = store.apiServer.lastError {
+                Text(err).font(.caption).foregroundStyle(.orange)
+            } else if let r = store.apiServer.running {
+                Text("動いています：\(r.lan ? "この Mac と、同じ Wi-Fi の中の端末" : "この Mac の中だけ")（http://\(r.lan ? "この Mac のアドレス" : "127.0.0.1"):\(r.port)/v1/）")
+                    .font(.caption).foregroundStyle(p.subtle)
+            }
+            Text("""
+            同じ Mac（広げても同じ Wi-Fi の中）のアプリが、キャンパスハブの読んだ時間割・課題・休講・お知らせを読めるようにします。\
+            インターネットからは届きません。使うには下で作る「鍵」が要ります。ID・パスワードは渡しません。使い方は API.md にあります。
+            """)
+            .font(.caption).foregroundStyle(p.subtle).fixedSize(horizontal: false, vertical: true)
+
+            Divider()
+            Text("鍵").font(.system(.subheadline, design: .rounded).weight(.semibold))
+            let _ = store.apiTokensRevision
+            ForEach(store.apiTokens) { t in
+                HStack {
+                    Image(systemName: "key").foregroundStyle(p.subtle)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(t.name)
+                        Text("作った日 \(t.created.formatted(date: .abbreviated, time: .omitted))・最後に使った \(t.lastUsed.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "まだ")")
+                            .font(.caption).foregroundStyle(p.subtle)
+                    }
+                    Spacer()
+                    Button("取り消す", role: .destructive) { revoke = t }.buttonStyle(.borderless)
+                }
+            }
+            HStack {
+                TextField("つなぐアプリの名前（例：personal-suzu）", text: $newName)
+                Button("鍵を作る") {
+                    let name = newName.trimmingCharacters(in: .whitespaces)
+                    shown = (name.isEmpty ? "名前なし" : name, store.issueAPIToken(name: name))
+                    newName = ""
+                }
+                .buttonStyle(SoftButtonStyle())
+            }
+            if let s = shown {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("「\(s.name)」の鍵（この画面を離れると、もう見られません）").font(.caption.weight(.semibold))
+                    Text(s.token).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+                    HStack {
+                        Button("写す") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(s.token, forType: .string) }
+                            .buttonStyle(SoftButtonStyle())
+                        Button("閉じる") { shown = nil }.buttonStyle(.borderless)
+                    }
+                }
+                .padding(10)
+                .background(p.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+            }
+
+            Divider()
+            Text("時限の時刻（時間割に時刻が書かれていないとき、API で使います）").font(.system(.subheadline, design: .rounded).weight(.semibold))
+            ForEach(1...7, id: \.self) { n in
+                HStack {
+                    Text("\(n) 限").frame(width: 44, alignment: .leading)
+                    TextField("09:00-10:30", text: Binding(
+                        get: { store.prefs.periodTimes[String(n)] ?? "" },
+                        set: { v in
+                            let t = v.trimmingCharacters(in: .whitespaces)
+                            if t.isEmpty { store.prefs.periodTimes.removeValue(forKey: String(n)) } else { store.prefs.periodTimes[String(n)] = t }
+                        }))
+                    .frame(width: 140)
+                }
+            }
+        }
+        .confirmationDialog("「\(revoke?.name ?? "")」の鍵を取り消しますか？このアプリはもう読めなくなります。", isPresented: Binding(get: { revoke != nil }, set: { if !$0 { revoke = nil } })) {
+            Button("取り消す", role: .destructive) { if let t = revoke { store.revokeAPIToken(t.id) }; revoke = nil }
         }
     }
 }

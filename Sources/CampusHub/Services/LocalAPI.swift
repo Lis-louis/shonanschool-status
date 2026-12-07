@@ -200,9 +200,10 @@ enum LocalAPI {
 // MARK: - 受け付ける側
 
 @MainActor
+@Observable
 final class LocalAPIServer {
-    weak var store: AppStore?
-    private var listener: NWListener?
+    @ObservationIgnored weak var store: AppStore?
+    @ObservationIgnored private var listener: NWListener?
     private(set) var running: (port: Int, lan: Bool)?
     private(set) var lastError: String?
 

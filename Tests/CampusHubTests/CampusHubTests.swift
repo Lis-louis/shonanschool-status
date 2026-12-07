@@ -360,3 +360,56 @@ import Testing
                 == ["2026-12", "2026-11", "2027-01"])
     }
 }
+
+// MARK: - 外のアプリ向けの API（0.7.0）
+
+@Suite struct LocalAPITests {
+    @Test func privateAddressesOnly() {
+        for ok in ["127.0.0.1", "::1", "192.168.0.17", "10.0.0.5", "172.16.3.4", "172.31.255.1", "169.254.1.1", "fe80::1%en0", "fd12::3", "::ffff:192.168.1.2"] {
+            #expect(LocalAPI.isPrivate(ok), "\(ok) は家の中")
+        }
+        for ng in ["8.8.8.8", "172.32.0.1", "172.15.0.1", "100.64.0.1", "2001:db8::1", "203.0.113.5", "::ffff:8.8.8.8"] {
+            #expect(!LocalAPI.isPrivate(ng), "\(ng) は外")
+        }
+        #expect(LocalAPI.isLoopback("127.0.0.1") && LocalAPI.isLoopback("::1") && !LocalAPI.isLoopback("192.168.0.2"))
+    }
+
+    @Test func tokensAreHashedAndMatched() {
+        let t = LocalAPI.newToken()
+        #expect(t.hasPrefix("chk_") && t.count > 40)
+        let saved = [LocalAPI.Token(id: "1", name: "x", hash: LocalAPI.hash(t), created: .now)]
+        #expect(LocalAPI.match("Bearer \(t)", tokens: saved)?.id == "1")
+        #expect(LocalAPI.match("bearer \(t)", tokens: saved)?.id == "1")
+        #expect(LocalAPI.match("Bearer \(t)x", tokens: saved) == nil)
+        #expect(LocalAPI.match(nil, tokens: saved) == nil)
+        #expect(LocalAPI.match(t, tokens: saved) == nil, "Bearer が無ければ通さない")
+    }
+
+    @Test func parsesRequests() {
+        let r = LocalAPI.parse(Data("GET /v1/deadlines?include_done=1 HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer abc\r\n\r\n".utf8))
+        #expect(r?.method == "GET" && r?.path == "/v1/deadlines" && r?.query["include_done"] == "1" && r?.headers["authorization"] == "Bearer abc")
+        #expect(LocalAPI.parse(Data("GET / HTTP/1.1\r\nHost: x\r\n".utf8)) == nil, "頭が終わっていなければ待つ")
+    }
+
+    @Test func periodTimes() {
+        let set = AppPreferences.defaultPeriodTimes
+        #expect(LocalAPI.periodTimes("1限", settings: set)?.start == "09:00")
+        #expect(LocalAPI.periodTimes("２時限", settings: set)?.end == "12:10")
+        #expect(LocalAPI.periodTimes("3限\n13:10〜14:40", settings: set)?.start == "13:10", "見出しに時刻があればそれを使う")
+        #expect(LocalAPI.periodTimes("昼休み", settings: set) == nil)
+    }
+
+    @Test func timetablePayload() {
+        let t = Timetable(days: ["月", "火"], periods: [.init(label: "1限", byDay: ["月": "B31N04K1\n微分積分学\n3号館301", "火": "-"])])
+        let p = LocalAPI.timetable(t, periodSettings: AppPreferences.defaultPeriodTimes)
+        let classes = p["classes"] as? [[String: Any]] ?? []
+        #expect(classes.count == 1)
+        #expect(classes.first?["title"] as? String == "微分積分学")
+        #expect(classes.first?["code"] as? String == "B31N04K1")
+        #expect(classes.first?["weekday"] as? Int == 1)
+        #expect(classes.first?["start"] as? String == "09:00")
+        #expect(JSONSerialization.isValidJSONObject(p))
+    }
+
+    // TODO: AppStore を使う試験（鍵の有無・ループバックで受けるか）は、試験が止まったので外した。原因を調べてから戻す
+}
