@@ -199,10 +199,24 @@ enum LocalAPI {
 
 // MARK: - 受け付ける側
 
+/// API が読むもの（AppStore が持つ。試験では作り物を渡す）
+@MainActor
+protocol LocalAPISource: AnyObject {
+    var apiTokens: [LocalAPI.Token] { get }
+    func touchAPIToken(_ id: String)
+    func apiStatus() -> [String: Any]
+    func apiTimetable() -> [String: Any]
+    func apiDeadlines(includeDone: Bool) -> [String: Any]
+    func apiChanges() -> [String: Any]
+    func apiNotices() -> [String: Any]
+    /// 読み直しを頼む。もう読み直している途中なら false
+    func apiRefresh() -> Bool
+}
+
 @MainActor
 @Observable
 final class LocalAPIServer {
-    @ObservationIgnored weak var store: AppStore?
+    @ObservationIgnored weak var store: (any LocalAPISource)?
     @ObservationIgnored private var listener: NWListener?
     private(set) var running: (port: Int, lan: Bool)?
     private(set) var lastError: String?
@@ -296,17 +310,16 @@ final class LocalAPIServer {
         case ("GET", "/v1/status"), ("GET", "/v1"), ("GET", "/"):
             return LocalAPI.response(200, store.apiStatus())
         case ("GET", "/v1/timetable"):
-            return LocalAPI.response(200, LocalAPI.timetable(store.campus.value?.timetable, periodSettings: store.prefs.periodTimes))
+            return LocalAPI.response(200, store.apiTimetable())
         case ("GET", "/v1/deadlines"):
             return LocalAPI.response(200, store.apiDeadlines(includeDone: req.query["include_done"] == "1" || req.query["include_done"] == "true"))
         case ("GET", "/v1/changes"):
-            return LocalAPI.response(200, LocalAPI.changes(store.campus.value))
+            return LocalAPI.response(200, store.apiChanges())
         case ("GET", "/v1/notices"):
             return LocalAPI.response(200, store.apiNotices())
         case ("POST", "/v1/refresh"):
-            let already = store.isRefreshing
-            if !already { Task { await store.refresh() } }
-            return LocalAPI.response(202, ["started": !already, "refreshing": true])
+            let started = store.apiRefresh()
+            return LocalAPI.response(202, ["started": started, "refreshing": true])
         case (_, "/v1/status"), (_, "/v1/timetable"), (_, "/v1/deadlines"), (_, "/v1/changes"), (_, "/v1/notices"), (_, "/v1/refresh"):
             return LocalAPI.response(405, ["error": "method not allowed"])
         default:
@@ -317,7 +330,15 @@ final class LocalAPIServer {
 
 // MARK: - AppStore から
 
-extension AppStore {
+extension AppStore: LocalAPISource {
+    func apiTimetable() -> [String: Any] { LocalAPI.timetable(campus.value?.timetable, periodSettings: prefs.periodTimes) }
+    func apiChanges() -> [String: Any] { LocalAPI.changes(campus.value) }
+    func apiRefresh() -> Bool {
+        guard !isRefreshing else { return false }
+        Task { await refresh() }
+        return true
+    }
+
     private static let tokensKey = "apiTokens.v1"
 
     var apiTokens: [LocalAPI.Token] {

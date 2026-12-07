@@ -411,5 +411,66 @@ import Testing
         #expect(JSONSerialization.isValidJSONObject(p))
     }
 
-    // TODO: AppStore を使う試験（鍵の有無・ループバックで受けるか）は、試験が止まったので外した。原因を調べてから戻す
+    /// 作り物の読み先（AppStore は WebKit などを作って試験が止まるので使わない）
+    @MainActor final class FakeSource: LocalAPISource {
+        var apiTokens: [LocalAPI.Token] = []
+        var touched = 0, refreshed = 0
+        func touchAPIToken(_ id: String) { touched += 1 }
+        func apiStatus() -> [String: Any] { ["app": "campushub"] }
+        func apiTimetable() -> [String: Any] { LocalAPI.timetable(nil, periodSettings: [:]) }
+        func apiDeadlines(includeDone: Bool) -> [String: Any] { ["available": true, "items": [], "includeDone": includeDone] }
+        func apiChanges() -> [String: Any] { LocalAPI.changes(nil) }
+        func apiNotices() -> [String: Any] { ["moodle": [], "portal": []] }
+        func apiRefresh() -> Bool { refreshed += 1; return refreshed == 1 }
+    }
+
+    @MainActor @Test func serverAnswersOnlyWithToken() async throws {
+        let src = FakeSource()
+        let token = LocalAPI.newToken()
+        src.apiTokens = [.init(id: "1", name: "試し", hash: LocalAPI.hash(token), created: .now)]
+        let server = LocalAPIServer()
+        server.store = src
+        func call(_ method: String, _ path: String, auth: String?, extra: [String: String] = [:]) async -> (Int, [String: Any]) {
+            var head = "\(method) \(path) HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+            if let auth { head += "Authorization: \(auth)\r\n" }
+            for (k, v) in extra { head += "\(k): \(v)\r\n" }
+            let data = await server.handle(LocalAPI.parse(Data((head + "\r\n").utf8))!)
+            let text = String(decoding: data, as: UTF8.self)
+            let status = Int(text.split(separator: " ")[1]) ?? 0
+            let body = text.components(separatedBy: "\r\n\r\n").dropFirst().joined()
+            return (status, (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any] ?? [:])
+        }
+        #expect(await call("GET", "/v1/status", auth: nil).0 == 401)
+        #expect(await call("GET", "/v1/status", auth: "Bearer chk_wrong").0 == 401)
+        #expect(await call("GET", "/v1/status", auth: "Bearer \(token)", extra: ["Origin": "http://evil.example"]).0 == 403, "ブラウザのページからは受けない")
+        #expect(await call("GET", "/v1/status", auth: "Bearer \(token)").1["app"] as? String == "campushub")
+        for path in ["/v1/timetable", "/v1/changes", "/v1/notices"] { #expect(await call("GET", path, auth: "Bearer \(token)").0 == 200) }
+        #expect(await call("GET", "/v1/deadlines?include_done=1", auth: "Bearer \(token)").1["includeDone"] as? Bool == true)
+        #expect(await call("POST", "/v1/timetable", auth: "Bearer \(token)").0 == 405)
+        #expect(await call("GET", "/v1/nothing", auth: "Bearer \(token)").0 == 404)
+        let r1 = await call("POST", "/v1/refresh", auth: "Bearer \(token)")
+        #expect(r1.0 == 202 && r1.1["started"] as? Bool == true)
+        #expect(await call("POST", "/v1/refresh", auth: "Bearer \(token)").1["started"] as? Bool == false)
+        #expect(src.touched > 0)
+        src.apiTokens = []
+        #expect(await call("GET", "/v1/status", auth: "Bearer \(token)").0 == 401, "取り消した鍵は通らない")
+    }
+
+    @MainActor @Test func listensOnLoopback() async throws {
+        let src = FakeSource()
+        let token = LocalAPI.newToken()
+        src.apiTokens = [.init(id: "1", name: "試し", hash: LocalAPI.hash(token), created: .now)]
+        let server = LocalAPIServer()
+        server.store = src
+        let port = Int.random(in: 49152...60000)
+        server.apply(enabled: true, lan: false, port: port)
+        defer { server.stop() }
+        #expect(server.running?.port == port)
+        var req = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/v1/timetable")!)
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.timeoutInterval = 5
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        #expect((resp as? HTTPURLResponse)?.statusCode == 200)
+        #expect((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["available"] as? Bool == false)
+    }
 }
