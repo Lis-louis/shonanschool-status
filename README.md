@@ -143,6 +143,17 @@ To check right away, use **Settings → App → Check for updates** (or the menu
    - Campus Square: reads the text in each portal panel, the weekday table (timetable), and the table on the cancellations page.
 3. **In-app browser**: supports downloading materials (to your Downloads folder), uploading assignment files, and `_blank` links. Links outside the university's domain open in your default browser.
 
+## API for other apps (0.7.0+)
+
+Other apps can read what CampusHub has loaded — the timetable with period times, assignments and deadlines, cancellations and make-up classes, and notices — through a small read-only HTTP API (plus a "reload" request). Both the Mac and Windows versions serve the same paths and JSON.
+
+- **Off by default.** Turn it on in Settings → "Connect other apps (API)".
+- When on, it listens **only on this device (127.0.0.1)**. An optional switch opens it to other devices on the same Wi-Fi; even then it accepts only private (home-network) addresses. It is never reachable from the internet.
+- **A token is required.** Create one per app in Settings; it is shown once, and only its SHA-256 hash is kept. Tokens can be revoked.
+- IDs and passwords are never exposed. Requests from web pages (with an `Origin` header) are refused.
+
+See [API.md](API.md) (Japanese) for the endpoints: `GET /v1/status`, `/v1/timetable`, `/v1/deadlines`, `/v1/changes`, `/v1/notices`, and `POST /v1/refresh`.
+
 ## Safety and privacy
 
 - Your ID and password are stored only in the OS's secure storage, never in code, settings files, or logs.
