@@ -45,6 +45,14 @@ struct AppPreferences: Codable, Equatable, Sendable {
     var showTimetableInCalendar = true
     /// 起動したときに lisorizon の演出を出す
     var showIntro = true
+    /// 外のアプリ向けの API（既定はオフ。鍵が必須）
+    var apiEnabled = false
+    /// API を同じ Wi-Fi の中（家の中の住所）からも使えるようにする。オフならこの端末だけ
+    var apiLAN = false
+    var apiPort = LocalAPI.defaultPort
+    /// 時限の時刻（"1": "09:00-10:30"）。時間割の見出しに時刻が無いときに API で使う
+    var periodTimes: [String: String] = AppPreferences.defaultPeriodTimes
+    static let defaultPeriodTimes = ["1": "09:00-10:30", "2": "10:40-12:10", "3": "13:00-14:30", "4": "14:40-16:10", "5": "16:20-17:50", "6": "18:00-19:30"]
 
     init() {}
 
@@ -65,6 +73,10 @@ struct AppPreferences: Codable, Equatable, Sendable {
         themeOfficialPages = v(.themeOfficialPages, d.themeOfficialPages)
         showTimetableInCalendar = v(.showTimetableInCalendar, d.showTimetableInCalendar)
         showIntro = v(.showIntro, d.showIntro)
+        apiEnabled = v(.apiEnabled, d.apiEnabled)
+        apiLAN = v(.apiLAN, d.apiLAN)
+        apiPort = v(.apiPort, d.apiPort)
+        periodTimes = v(.periodTimes, d.periodTimes)
     }
 }
 

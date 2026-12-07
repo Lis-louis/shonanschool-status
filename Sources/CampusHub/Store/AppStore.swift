@@ -50,6 +50,9 @@ final class AppStore {
             if prefs.useSampleData != oldValue.useSampleData || prefs.deadlineWindowDays != oldValue.deadlineWindowDays {
                 Task { await refresh() }
             }
+            if prefs.apiEnabled != oldValue.apiEnabled || prefs.apiLAN != oldValue.apiLAN || prefs.apiPort != oldValue.apiPort {
+                applyAPI()
+            }
             if prefs.notificationsEnabled != oldValue.notificationsEnabled || prefs.notifyHoursBefore != oldValue.notifyHoursBefore {
                 Task { await updateNotifications() }
             }
@@ -89,7 +92,11 @@ final class AppStore {
     private static let doneKey = "doneTodoIDs.v1"
     private static let mailRemovedKey = "mailDataRemoved.v1"
     private static let hiddenCoursesKey = "hiddenCourseIDs.v1"
-    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored let defaults: UserDefaults
+    /// 外のアプリ向けの API（LocalAPI.swift）
+    @ObservationIgnored let apiServer = LocalAPIServer()
+    /// 鍵の一覧が変わったら増える（画面を描き直すため）
+    var apiTokensRevision = 0
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -108,6 +115,7 @@ final class AppStore {
         removeMailData()
         updater.store = self
         introVisible = pr.showIntro && Artwork.image("lisorizon_logo", ext: "png") != nil
+        applyAPI()
     }
 
     func browser(for s: PortalService) -> BrowserController { s == .moodle ? moodleBrowser : campusBrowser }
