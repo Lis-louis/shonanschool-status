@@ -189,6 +189,9 @@ function registerIPC() {
     loadMonth: (y, m) => store.loadMonth(Number(y), Number(m)),
     dismissToast: () => store.setToast(null),
     testNotification: () => store.testNotification(),
+    issueApiToken: name => store.issueApiToken(String(name ?? '')),
+    revokeApiToken: id => store.revokeApiToken(String(id ?? '')),
+    setPeriodTime: (n, v) => store.setPeriodTime(Number(n), String(v ?? '')),
     copyText: t => { clipboard.writeText(String(t ?? '')); },
     toast: t => store.setToast(String(t ?? '')),
     checkUpdate: () => updater.check(true),
@@ -265,6 +268,7 @@ function start() {
     win?.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#0F1530' : '#F6F8FF');
   });
   store.refresh();
+  store.applyApi();
   updater.start();
 }
 

@@ -496,6 +496,7 @@ function settingsView() {
       + `<div class="row"><span style="flex:1">通知のタイミング</span>${sel('notifyHoursBefore', [[1, '1時間前'], [3, '3時間前'], [12, '12時間前'], [24, '24時間前'], [48, '48時間前']])}</div>`
       + `<div class="small">通知はキャンパスハブを起動している間だけ届きます（Windowsの通知センターに出ます）。</div><div class="row">${btn('通知を試す', 'testNotification')}</div>`,
   });
+  html += apiCard();
   html += card({ title: 'その他', ic: 'masks', body: toggle('起動の演出を出す', 'showIntro') + toggle('サンプルデータで表示を確認する', 'useSampleData') });
   html += card({
     title: 'アプリ', ic: 'sparkles',
@@ -504,6 +505,31 @@ function settingsView() {
   });
   html += diagnosticsCard();
   return html;
+}
+
+/** 外のアプリ向けの API（main/api.js）。鍵は作ったときに一度だけ見せる */
+function apiCard() {
+  const pr = S.prefs, api = S.api ?? { tokens: [] };
+  const state = api.error ? statusMsg('error', api.error)
+    : api.running ? `<div class="small">動いています：${api.running.lan ? 'この PC と、同じ Wi-Fi の中の端末' : 'この PC の中だけ'}（http://${api.running.lan ? 'この PC のアドレス' : '127.0.0.1'}:${api.running.port}/v1/）</div>` : '';
+  const day = t => (t ? new Date(t).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'まだ');
+  const tokens = api.tokens.map(t => `<div class="row"><span class="ic">${icon('key')}</span><span style="flex:1">${esc(t.name)}<small class="tiny"> 作った日 ${esc(day(t.created))}・最後に使った ${esc(day(t.lastUsed))}</small></span>`
+    + `${btn('取り消す', 'revokeApi', { id: t.id, name: t.name }, 'danger')}</div>`).join('');
+  const shown = V.apiShown ? `<div class="apikey"><div class="small"><b>「${esc(V.apiShown.name)}」の鍵</b>（この画面を離れると、もう見られません）</div>`
+    + `<div class="apikey-token">${esc(V.apiShown.token)}</div><div class="row">${btn(icon('copy') + '写す', 'copyApi')}${btn('閉じる', 'hideApi')}</div></div>` : '';
+  const periods = Object.keys(pr.periodTimes ?? {}).map(n => `<div class="row"><span style="width:44px">${esc(n)} 限</span>`
+    + `<input class="input" style="width:140px" data-period="${esc(n)}" value="${esc(pr.periodTimes[n] ?? '')}" placeholder="09:00-10:30"></div>`).join('');
+  return card({
+    title: '外のアプリとつなぐ（API）', ic: 'globe',
+    body: toggle('API を使う', 'apiEnabled') + toggle('同じ Wi-Fi の中のほかの端末からも使えるようにする', 'apiLAN', { disabled: !pr.apiEnabled })
+      + `<div class="row"><span style="flex:1">ポート</span><input class="input" style="width:100px" type="number" min="1024" max="65535" data-pref-num="apiPort" value="${esc(pr.apiPort)}" ${pr.apiEnabled ? '' : 'disabled'}></div>`
+      + state
+      + '<div class="small">同じ PC（広げても同じ Wi-Fi の中）のアプリが、キャンパスハブの読んだ時間割・課題・休講・お知らせを読めるようにします。'
+      + 'インターネットからは届きません。使うには下で作る「鍵」が要ります。ID・パスワードは渡しません。使い方は API.md にあります。</div><hr>'
+      + '<div class="small"><b>鍵</b></div>' + tokens
+      + `<div class="row"><input class="input" style="flex:1" data-keep="apiName" placeholder="つなぐアプリの名前（例：personal-suzu）" value="${esc(V.inputs.apiName ?? '')}">${btn('鍵を作る', 'issueApi')}</div>`
+      + shown + '<hr><div class="small"><b>時限の時刻</b>（時間割に時刻が書かれていないとき、API で使います）</div>' + periods,
+  });
 }
 
 function diagnosticsCard() {
@@ -684,6 +710,18 @@ const actions = {
   installUpdate: () => hub.act('installUpdate'),
   hideUpdate: () => { V.updateHidden = S.update ? S.update.version + S.update.status : null; render(); },
   dismissToast: () => hub.act('dismissToast'),
+  issueApi: async () => {
+    const name = String(V.inputs.apiName ?? '').trim();
+    const token = await hub.act('issueApiToken', name);
+    V.apiShown = { name: name || '名前なし', token };
+    delete V.inputs.apiName;
+    render();
+  },
+  copyApi: () => { if (V.apiShown) { hub.act('copyText', V.apiShown.token); hub.act('toast', '鍵をコピーしました'); } },
+  hideApi: () => { V.apiShown = null; render(); },
+  revokeApi: async d => {
+    if (await hub.act('confirm', `「${d.name}」の鍵を取り消しますか？このアプリはもう読めなくなります。`, '取り消す')) hub.act('revokeApiToken', d.id);
+  },
   bnav: d => hub.act('browserNav', currentService(), d.cmd),
   bmenu: (_d, el) => { const r = el.getBoundingClientRect(); hub.act('browserMenu', currentService(), r.left, r.bottom); },
 };
@@ -720,6 +758,7 @@ document.addEventListener('change', e => {
   const el = e.target;
   if (el.dataset.pref) hub.act('setPref', el.dataset.pref, el.checked);
   if (el.dataset.prefNum) hub.act('setPref', el.dataset.prefNum, Number(el.value));
+  if (el.dataset.period) hub.act('setPeriodTime', el.dataset.period, el.value);
   if (el.dataset.view) { V[el.dataset.view] = el.checked; render(); }
   if (el.dataset.showdone) { V.showDone = el.checked; render(); }
   if (el.dataset.config) {

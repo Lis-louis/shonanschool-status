@@ -11,6 +11,7 @@ const { HeadlessSession, WebError, clearAllSessions, sleep } = require('./web');
 const Parsers = require('./parsers');
 const Scripts = require('./scripts');
 const Sample = require('./sample');
+const Api = require('./api');
 
 const loading = () => ({ state: 'loading' });
 const loaded = value => ({ state: 'loaded', value });
@@ -53,6 +54,8 @@ class AppStore {
     this.doneIDs = new Set(Array.isArray(saved.doneIDs) ? saved.doneIDs : []);
     /** 「コース（教材）」から外したコース（もう受けていないコースなど）の ID */
     this.hiddenCourses = new Set(Array.isArray(saved.hiddenCourses) ? saved.hiddenCourses.filter(Number.isSafeInteger) : []);
+    /** 外のアプリ向けの API の鍵（ハッシュだけ）: [{ id, name, hash, created, lastUsed }] */
+    this.apiTokenList = Array.isArray(saved.apiTokens) ? saved.apiTokens.filter(t => t && typeof t.hash === 'string') : [];
 
     this.moodle = loading();
     this.campus = loading();
@@ -121,6 +124,9 @@ class AppStore {
       monthItems: this.monthItems, monthErrors: this.monthErrors, monthLoading: [...this.monthLoading],
       browsers, encryptionAvailable: Secrets.available(), diagPath: DiagFile.path,
       update: this.update, appVersion: app.getVersion(),
+      // 鍵はハッシュを渡さず、名前と日付だけ
+      api: { tokens: this.apiTokenList.map(({ id, name, created, lastUsed }) => ({ id, name, created, lastUsed: lastUsed ?? null })),
+        running: this.apiServer?.running ?? null, error: this.apiServer?.lastError ?? null },
     };
   }
 
@@ -132,7 +138,7 @@ class AppStore {
   save() {
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      fs.writeFileSync(this.file + '.tmp', JSON.stringify({ config: this.config, prefs: this.prefs, doneIDs: [...this.doneIDs], hiddenCourses: [...this.hiddenCourses], mailDataRemoved: this.mailDataRemoved }, null, 2));
+      fs.writeFileSync(this.file + '.tmp', JSON.stringify({ config: this.config, prefs: this.prefs, doneIDs: [...this.doneIDs], hiddenCourses: [...this.hiddenCourses], mailDataRemoved: this.mailDataRemoved, apiTokens: this.apiTokenList }, null, 2));
       fs.renameSync(this.file + '.tmp', this.file);
     } catch (e) {
       this.diag('全体', `設定を保存できませんでした: ${e.message}`, false);
@@ -172,6 +178,65 @@ class AppStore {
     this.emit();
     if (key === 'useSampleData' || key === 'deadlineWindowDays') this.refresh();
     if (key === 'notificationsEnabled' || key === 'notifyHoursBefore') this.updateNotifications();
+    if (key === 'apiEnabled' || key === 'apiLAN' || key === 'apiPort') this.applyApi();
+  }
+
+  // MARK: - 外のアプリ向けの API（api.js）
+
+  applyApi() {
+    if (!this.apiServer) this.apiServer = new Api.ApiServer(this);
+    const port = Number.isInteger(this.prefs.apiPort) && this.prefs.apiPort > 0 && this.prefs.apiPort < 65536 ? this.prefs.apiPort : Api.DEFAULT_PORT;
+    this.apiServer.apply({ enabled: this.prefs.apiEnabled, lan: this.prefs.apiLAN, port });
+    this.emit();
+  }
+
+  onApiChange() { this.emit(); }
+
+  setPeriodTime(n, value) {
+    const k = String(n);
+    if (!(k in this.prefs.periodTimes) || typeof value !== 'string') return;
+    this.prefs.periodTimes[k] = value.trim().slice(0, 20);
+    this.save();
+    this.emit();
+  }
+
+  /** 鍵を作る（鍵そのものを返す。保存するのはハッシュだけ） */
+  issueApiToken(name) {
+    const token = Api.newToken();
+    this.apiTokenList.push({ id: require('node:crypto').randomUUID(), name: String(name ?? '').trim().slice(0, 60) || '名前なし', hash: Api.hash(token), created: Date.now(), lastUsed: null });
+    this.save();
+    this.emit();
+    return token;
+  }
+
+  revokeApiToken(id) {
+    this.apiTokenList = this.apiTokenList.filter(t => t.id !== id);
+    this.save();
+    this.emit();
+  }
+
+  // API が読むもの（Mac 版 AppStore の LocalAPISource と同じ）
+  apiTokens() { return this.apiTokenList; }
+  touchAPIToken(id) {
+    const t = this.apiTokenList.find(x => x.id === id);
+    if (!t || (t.lastUsed && Date.now() - t.lastUsed < 60e3)) return; // 書き込みを減らすため、1 分に 1 回だけ
+    t.lastUsed = Date.now();
+    this.save();
+  }
+  apiStatus() {
+    const st = s => ({ state: s.state, ...(s.message ? { message: s.message } : {}) });
+    return { app: 'campushub', version: app.getVersion(), apiVersion: Api.API_VERSION, university: this.config.universityName,
+      lastUpdated: this.lastUpdated ? new Date(this.lastUpdated).toISOString() : null, refreshing: this.isRefreshing,
+      moodle: st(this.moodle), campus: st(this.campus), sample: this.prefs.useSampleData };
+  }
+  apiTimetable() { return Api.timetablePayload(this.campus.value?.timetable, this.prefs.periodTimes); }
+  apiDeadlines(includeDone) { return Api.deadlinesPayload(this.moodle.value, this.doneIDs, includeDone); }
+  apiChanges() { return Api.changesPayload(this.campus.value); }
+  apiNotices() { return Api.noticesPayload(this.moodle.value, this.campus.value); }
+  apiRefresh() {
+    if (this.isRefreshing) return false;
+    this.refresh();
+    return true;
   }
 
   resetConfig() {

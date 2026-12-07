@@ -36,6 +36,11 @@ const DEFAULT_PREFS = Object.freeze({
   themeOfficialPages: true, // アプリ内ブラウザで大学のページに鈴テーマの配色を少しだけ重ねる
   showTimetableInCalendar: true,
   showIntro: true, // 起動したときに lisorizon の演出を出す
+  apiEnabled: false, // 外のアプリ向けの API（既定はオフ。鍵が必須）
+  apiLAN: false, // API を同じ Wi-Fi の中（家の中の住所）からも使えるようにする。オフならこの PC だけ
+  apiPort: 47321,
+  // 時限の時刻。時間割の見出しに時刻が無いときに API で使う（Mac 版 AppPreferences.defaultPeriodTimes と同じ）
+  periodTimes: { 1: '09:00-10:30', 2: '10:40-12:10', 3: '13:00-14:30', 4: '14:40-16:10', 5: '16:20-17:50', 6: '18:00-19:30', 7: '' },
 });
 
 /** 保存済みの値に、増えた項目の初期値を足す（古い設定も読めるように） */
