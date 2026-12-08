@@ -5,6 +5,10 @@
 
 リポジトリ：https://github.com/Lis-louis/shonanschool-status（旧名 my-school-status。アプリの表示名「キャンパスハブ」は変えていない）
 
+## git
+
+- コミットとプッシュは **Lis-louis** で行う（2026-12-08 Louis【決定】。どのリポジトリでも同じ）。名前とメールは git の全体の設定に入れてある。リポごとに別の名前を入れない
+
 ## Windows 版の配布と自動更新
 
 - 配布は GitHub Releases。`windows/package.json` の `version` を上げて main に push すると、
