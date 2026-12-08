@@ -63,7 +63,15 @@ jobs:
 
       - name: テスト
         if: steps.ver.outputs.skip == 'false'
-        run: npm test
+        # 失敗したテストの名前と理由を、ログを開かなくても見える注釈（annotation）にも出す
+        run: |
+          set +e
+          npm test 2>&1 | tee test.log
+          code=${PIPESTATUS[0]}
+          if [ "$code" != 0 ]; then
+            grep -E -A12 '^✖ |^not ok' test.log | head -80 | sed 's/%/%25/g' | while IFS= read -r l; do echo "::error title=テスト::$l"; done
+          fi
+          exit "$code"
 
       - name: ビルド
         if: steps.ver.outputs.skip == 'false'
