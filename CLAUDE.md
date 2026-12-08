@@ -84,11 +84,17 @@
 - 2026-12-08 に実機（Windows・lisorizon-winX 0.1.3・gemma-4-E2B）で確認：止まっている lisorizon-winX を自動で起こして答える／画面の範囲を選んで聞く（画像つき）。
 - 0.8.1：既定でオン（利用者の指示。0.8.0 でオフのまま保存した人も `aiDefaultApplied` で一度だけオン）。ただし勝手には入れず、使うときに
   「lisorizon-winX を入れて使えるようにする」（`Assist.setupAll`：lisorizon-winX → モデル）を押してもらう。lisorizon-winX が無いときの Ctrl+Shift+Space は、範囲を選ばせずに案内の窓を開く。
-- モデルは利用者の案「lisorizon のおすすめの中間」から。ただし lisorizon-winX の「ちょうどいい」は画像を読めない Qwen3 のことがあり、そのおすすめは API で取れないので、
-  画像を読める Gemma 4 の中のあいだ（E4B、メモリ 15 GB 未満は E2B）を `WinX.recommendedModel` で選ぶ。
+- **返答専用の 3 つのモデル（0.8.2）**：作業中でメモリが足りず lisorizon-winX にモデルを降ろされることが多いため、利用者の指示で、空きメモリに合わせて切り替える（利用者に確かめた）。
+  - 3 つ＝画像を読める Gemma 4 の E2B（軽い）・E4B（ふつう）・12B（賢い）（`WinX.TIERS`。need は lisorizon-winX のおすすめの表と同じ、モデル＋画像の部品＋16k 字句の会話のメモリ）。
+  - 入れるのは PC のメモリで動くものだけ（`tiersFor`：全メモリ 12 GB 以上で E4B、24 GB 以上で 12B）。
+  - 聞くたびに `modelOrder`：今の空き（`os.freemem`）＋読み込み済みの 3 つの分で、need＋2 GB（lisorizon-winX が読み込む条件）に収まるいちばん賢いものから軽い順。
+    `isMemoryError`（memory_low・model_cooldown など）なら次の軽いモデルで聞き直し、答えの上に「メモリが足りないため、… で聞き直しました」。
+  - 学生がほかのモデルを入れていても使わない。lisorizon-winX が止まっているときは、モデルのフォルダから入っているものを調べる（`modelsOnDisk`）。
+  - 2026-12-08 に実機（31 GB・空き 25 GB）で 12B が選ばれて答えることを確認。**未確認**：メモリが足りないときに軽いモデルで聞き直すところ（このPCでは起こせなかった）、3 つを続けて入れるところ。
 - **0.8.0 の不具合（友だちの PC で入らなかった）**：lisorizon-winX のインストーラー（Tauri の NSIS・currentUser）の既定の入れ先は `%LOCALAPPDATA%\lisorizon-winX`（設定・モデルと同じフォルダ）なのに、
   `%LOCALAPPDATA%\Programs\lisorizon-winX` だけを見ていたため「入れ終わりましたが、見つかりません」になった。0.8.1 でレジストリの InstallLocation（HKCU の Uninstall\lisorizon-winX）・既定の場所・Programs・running.json の順に見る（`WinX.exePath`）。
-  開発機は前に入れ先を選んだため Programs にあり、気づかなかった。生成された installer.nsi（`C:\lzwelease
+  開発機は前に入れ先を選んだため Programs にあり、気づかなかった。生成された installer.nsi（`C:\lzw
+elease
 sisd\`）で確かめた：/S でもスタート メニューとデスクトップのショートカットを作る（/NS なら作らない）。
 - 入れたあと（キャンパスハブが入れたときだけ）、ショートカットが無ければ念のため作る（`WinX.ensureShortcuts`）。
 - **未確認**：0.8.1 で、まだ入っていない PC での「lisorizon-winX を入れて使えるようにする」（0.8.0 は友だちの PC で失敗）／「おすすめのモデルを入れる」／「このページから」を Moodle の小テストで／解き方モードの画面での見た目／Google フォームの実物で答えの正しさ。

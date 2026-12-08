@@ -63,7 +63,7 @@ class Assist {
   snapshot() {
     return {
       winx: this.winx, task: this.task, shortcut: SHORTCUT_LABEL, shortcutOK: this.shortcutOK,
-      recommended: WinX.recommendedModel(), releases: WinX.RELEASES_PAGE, open: !!this.win && !this.win.isDestroyed() && this.win.isVisible(),
+      tiers: WinX.tierPlan(this.winx), releases: WinX.RELEASES_PAGE, open: !!this.win && !this.win.isDestroyed() && this.win.isVisible(),
     };
   }
 
@@ -73,10 +73,10 @@ class Assist {
     const courses = (this.store.moodle.value?.courses ?? []).filter(c => !this.store.hiddenCourses.has(c.id)).map(c => ({ id: c.id, fullName: c.fullName }));
     return {
       ...this.snapshot(), enabled: this.enabled, mode: Prompts.normMode(p.aiMode), think: !!p.aiThink, pinned: !!p.aiPinned,
-      model: WinX.pickModel(this.winx, p.aiModel), courses, course: this.course,
+      model: WinX.modelOrder(this.winx)[0] ?? null, courses, course: this.course,
       history: this.history.map(h => (h.role === 'user'
         ? { role: 'user', text: h.text, thumb: h.thumb ?? null, page: h.page ? { title: h.page.title, host: h.page.host, chars: h.page.text.length, selected: !!h.page.selected } : null, course: h.course ?? null }
-        : { role: 'assistant', content: h.content, reasoning: h.reasoning.length, error: h.error ?? null, done: !!h.done, mode: h.mode })),
+        : { role: 'assistant', content: h.content, reasoning: h.reasoning.length, error: h.error ?? null, done: !!h.done, mode: h.mode, model: h.model ?? null, note: h.note ?? null })),
       busy: this.busy,
     };
   }
@@ -113,7 +113,8 @@ class Assist {
 
   async refresh() {
     const st = this.enabled ? await WinX.status() : null;
-    const models = (st?.models ?? []).map(m => ({ id: String(m.id), size_gb: m.size_gb ?? null, fits: m.fits !== false, state: m.state ?? 'not_loaded', vision: !!m.vision }));
+    // 止まっているときは、フォルダから入っているモデルを調べる
+    const models = (st?.models ?? (this.enabled ? WinX.modelsOnDisk() : [])).map(m => ({ id: String(m.id), size_gb: m.size_gb ?? null, fits: m.fits !== false, state: m.state ?? 'not_loaded', vision: !!m.vision }));
     this.winx = {
       installed: !!WinX.exePath() || !!st, running: !!st, version: st?.version ?? null, models, recent: st?.recent ?? null,
       download: st?.download ?? null, protection: st?.protection?.state ?? null, checked: true,
@@ -127,7 +128,7 @@ class Assist {
   setTask(t) { this.task = t; this.emit(); }
 
   /**
-   * 「AI を使えるようにする」：足りないものを順に入れる（lisorizon-winX → 画像を読めるおすすめのモデル）。
+   * 「AI を使えるようにする」：足りないものを順に入れる（lisorizon-winX → この PC のメモリで動く返答専用のモデル）。
    * 利用者が押したときだけ動く（オンにしただけでは、何も取ってこない）
    */
   async setupAll() {
@@ -139,7 +140,7 @@ class Assist {
     let st = await WinX.status();
     if (!st && (await WinX.start())) st = await WinX.status();
     if (!st) { this.setTask({ kind: 'start', error: 'lisorizon-winX を起こせませんでした。lisorizon-winX を開いて、設定の「API」で「ほかのアプリから使う」をオンにしてください' }); return; }
-    if (this.enabled && !(st.models ?? []).length) await this.pullModel();
+    if (this.enabled) await this.pullModel();
   }
 
   async install() {
@@ -170,30 +171,43 @@ class Assist {
     this.refresh();
   }
 
-  /** おすすめのモデルを取る（lisorizon-winX が Hugging Face から取る） */
+  /**
+   * 返答専用のモデルのうち、この PC のメモリで動くのに入っていないものを、軽い順に取る（lisorizon-winX が Hugging Face から取る）。
+   * 軽いものが入れば、残りを取っているあいだも聞ける
+   */
   async pullModel() {
     if (this.task && !this.task.error) return;
-    const rec = WinX.recommendedModel();
-    this.setTask({ kind: 'pull', phase: 'download', percent: 0, model: rec.title });
+    const missing = WinX.tiersFor().filter(t => !this.winx.models.some(m => m.id === t.id));
+    if (this.winx.running && !missing.length) return;
+    this.setTask({ kind: 'pull', phase: 'download', percent: 0, model: missing[0]?.title ?? '' });
+    let cur = null;
     try {
       if (!(await WinX.start())) throw new Error('lisorizon-winX を起こせませんでした');
-      await WinX.pull(rec.repo);
-      let seen = false;
-      for (;;) {
-        await sleep(1500);
-        const st = await WinX.status();
-        const d = st?.download;
-        if (d?.error) throw new Error(d.error);
-        if (d) { seen = true; this.setTask({ kind: 'pull', phase: 'download', percent: Math.floor((d.progress ?? 0) * 100), model: rec.title }); }
-        if ((!d || d.done) && (seen || st?.models?.some(m => m.id === rec.id))) break;
-        if (!st) throw new Error('lisorizon-winX が止まりました');
+      await this.refresh();
+      const todo = WinX.tiersFor().filter(t => !this.winx.models.some(m => m.id === t.id));
+      for (const [i, t] of todo.entries()) {
+        cur = t;
+        const step = todo.length > 1 ? `（${i + 1}/${todo.length}）` : '';
+        this.setTask({ kind: 'pull', phase: 'download', percent: 0, model: t.title + step });
+        await WinX.pull(t.repo);
+        let seen = false;
+        for (;;) {
+          await sleep(1500);
+          const st = await WinX.status();
+          const d = st?.download;
+          if (d?.error) throw new Error(d.error);
+          if (d) { seen = true; this.setTask({ kind: 'pull', phase: 'download', percent: Math.floor((d.progress ?? 0) * 100), model: t.title + step }); }
+          if ((!d || d.done) && (seen || st?.models?.some(m => m.id === t.id))) break;
+          if (!st) throw new Error('lisorizon-winX が止まりました');
+        }
+        this.store.diag('AI', `モデル ${t.title} を入れました`);
+        await this.refresh();
       }
-      this.store.diag('AI', `モデル ${rec.title} を入れました`);
       this.setTask(null);
     } catch (e) {
       const msg = e.status === 401 || e.status === 403
-        ? 'lisorizon-winX がモデルの取得を断りました（鍵が必要な設定です）。lisorizon-winX を開いて、左下の「モデル」からおすすめのモデルをダウンロードしてください'
-        : e.message;
+        ? 'lisorizon-winX がモデルの取得を断りました（鍵が必要な設定です）。lisorizon-winX を開いて、左下の「モデル」から Gemma 4 E2B などをダウンロードしてください'
+        : `${cur ? `${cur.title} を入れられませんでした：` : ''}${e.message}`;
       this.store.diag('AI', `モデルを入れられませんでした: ${msg}`, false);
       this.setTask({ kind: 'pull', error: msg });
     }
@@ -384,28 +398,44 @@ class Assist {
     let last = 0;
     try {
       if (!(await WinX.status())) {
-        if (!WinX.exePath()) throw new Error('lisorizon-winX が入っていません。この窓の上の「lisorizon-winX を入れる」から入れてください');
+        if (!WinX.exePath()) throw new Error('lisorizon-winX が入っていません。この窓の上の「lisorizon-winX を入れて使えるようにする」から入れてください');
         if (!(await WinX.start())) throw new Error('lisorizon-winX を起こせませんでした。lisorizon-winX を開いて、設定の「API」で「ほかのアプリから使う」をオンにしてください');
         await this.refresh();
       }
-      const model = WinX.pickModel(this.winx, this.store.prefs.aiModel);
-      if (!model) throw new Error('lisorizon-winX にモデルがありません。この窓の上の「おすすめのモデルを入れる」から入れてください');
+      // 今の空きメモリで動くいちばん賢いモデルから。メモリが足りずに断られた・降ろされたら、1 つ軽いモデルで聞き直す
+      const order = WinX.modelOrder(this.winx);
+      if (!order.length) throw new Error('返答に使うモデルがありません。この窓の上の「モデルを入れる」から入れてください');
       const messages = Prompts.buildMessages(this.history.slice(0, -1), { mode, course: user.course });
-      await WinX.chat({ model, messages, think: !!this.store.prefs.aiThink }, {
-        signal: this.abort.signal,
-        onDelta: d => {
-          answer.content += d.content;
-          answer.reasoning += d.reasoning;
-          if (Date.now() - last > 80) { last = Date.now(); this.emit(); }
-        },
-      });
+      for (const [i, model] of order.entries()) {
+        answer.model = WinX.tierTitle(model);
+        answer.content = '';
+        answer.reasoning = '';
+        this.emit();
+        try {
+          await WinX.chat({ model, messages, think: !!this.store.prefs.aiThink }, {
+            signal: this.abort.signal,
+            onDelta: d => {
+              answer.content += d.content;
+              answer.reasoning += d.reasoning;
+              if (Date.now() - last > 80) { last = Date.now(); this.emit(); }
+            },
+          });
+          break;
+        } catch (e) {
+          const next = order[i + 1];
+          if (this.abort.signal.aborted || !next || !WinX.isMemoryError(e)) throw e;
+          answer.note = `メモリが足りないため、${WinX.tierTitle(next)} で聞き直しました`;
+          this.store.diag('AI', `${answer.model} が使えませんでした（${e.code ?? e.message}）。${WinX.tierTitle(next)} で聞き直します`, false);
+          await this.refresh();
+        }
+      }
       if (!answer.content.trim()) answer.error = 'AI から答えが返ってきませんでした。もう一度聞くか、「よく考えてから答える」を切り替えてみてください';
     } catch (e) {
       if (this.abort?.signal.aborted) answer.error = answer.content ? null : '止めました';
       else {
         const vision = turn.image && /image|vision|mmproj|画像/i.test(e.message);
         answer.error = vision
-          ? 'このモデルは画像を読めません。lisorizon-winX で、画像を読めるモデル（Gemma 4 など）を選んでください'
+          ? `${answer.model ?? 'このモデル'} で画像を読めませんでした。lisorizon-winX のモデルの「…」で、画像も読む形にしてください`
           : e.cause?.code === 'ECONNREFUSED' ? 'lisorizon-winX とつながりませんでした。lisorizon-winX が動いているか確かめてください' : e.message;
       }
     } finally {
@@ -439,7 +469,6 @@ class Assist {
       reset: () => this.reset(),
       setMode: m => { if (Prompts.MODES.includes(m)) this.store.setPref('aiMode', m); this.emit(); },
       setThink: on => { this.store.setPref('aiThink', !!on); this.emit(); },
-      setModel: id => { this.store.setPref('aiModel', String(id ?? '')); this.emit(); },
       setCourse: c => { this.course = String(c ?? '').slice(0, 200); this.emit(); },
       setPinned: on => this.setPinned(on),
       install: () => this.install(),

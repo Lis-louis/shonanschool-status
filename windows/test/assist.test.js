@@ -61,20 +61,42 @@ test('ページの見出し・パンくずから Moodle のコースを探す', 
   assert.equal(P.guessCourse({}, courses), null);
 });
 
-test('使うモデルの選び方', () => {
-  const st = { models: [{ id: 'qwen3-4b', state: 'not_loaded' }, { id: 'gemma-4-E2B-it-GGUF', state: 'not_loaded' }, { id: 'gemma-4-E4B-it-GGUF', state: 'not_loaded', fits: false }], recent: null };
-  assert.equal(W.pickModel(st, ''), 'gemma-4-E2B-it-GGUF'); // E4B は大きすぎる
-  assert.equal(W.pickModel(st, 'qwen3-4b'), 'qwen3-4b'); // 選んだもの
-  assert.equal(W.pickModel(st, 'none'), 'gemma-4-E2B-it-GGUF'); // 無いものを選んでいたら自動
-  assert.equal(W.pickModel({ ...st, recent: 'qwen3-4b' }, ''), 'qwen3-4b');
-  assert.equal(W.pickModel({ models: [{ id: 'a' }, { id: 'b', state: 'loaded' }] }, ''), 'b');
-  assert.equal(W.pickModel({ models: [] }, ''), null);
-  assert.equal(W.pickModel(null, ''), null);
+const G = 1024 ** 3;
+const ALL3 = { models: [{ id: 'gemma-4-E2B-it-GGUF' }, { id: 'gemma-4-E4B-it-GGUF' }, { id: 'gemma-4-12B-it-GGUF' }, { id: 'qwen3-4b', state: 'loaded' }] };
+
+test('返答専用のモデルは、PC のメモリで動くものだけ入れる', () => {
+  const keys = t => W.tiersFor(t * G).map(x => x.key);
+  assert.deepEqual(keys(7.8), ['light']); // 8 GB の PC
+  assert.deepEqual(keys(15.7), ['light', 'mid']); // 16 GB の PC
+  assert.deepEqual(keys(31.4), ['light', 'mid', 'high']); // 32 GB の PC
+  assert.ok(W.TIERS.every(t => /gemma-4/.test(t.id)), '3 つとも画像を読める Gemma 4');
+  const plan = W.tierPlan({ models: [{ id: 'gemma-4-E2B-it-GGUF', state: 'loaded' }] }, 15.7 * G);
+  assert.deepEqual(plan.map(x => [x.key, x.wanted, x.installed, x.loaded]), [['light', true, true, true], ['mid', true, false, false], ['high', false, false, false]]);
 });
 
-test('はじめに入れるモデルはメモリで決める', () => {
-  assert.equal(W.recommendedModel(8 * 1024 ** 3).id, 'gemma-4-E2B-it-GGUF');
-  assert.equal(W.recommendedModel(16 * 1024 ** 3).id, 'gemma-4-E4B-it-GGUF');
+test('聞くたびに、空きメモリで動くいちばん賢いモデルから、軽い順に試す', () => {
+  assert.deepEqual(W.modelOrder(ALL3, 15 * G), ['gemma-4-12B-it-GGUF', 'gemma-4-E4B-it-GGUF', 'gemma-4-E2B-it-GGUF']);
+  assert.deepEqual(W.modelOrder(ALL3, 8 * G), ['gemma-4-E4B-it-GGUF', 'gemma-4-E2B-it-GGUF']);
+  assert.deepEqual(W.modelOrder(ALL3, 6 * G), ['gemma-4-E2B-it-GGUF']);
+  // 空きがまったく無くても、いちばん軽いものを試す（lisorizon-winX が判断する）
+  assert.deepEqual(W.modelOrder(ALL3, 0.5 * G), ['gemma-4-E2B-it-GGUF']);
+  // 読み込み済みの E4B の分は空きとして数える（入れ替えられる）
+  const loaded = { models: ALL3.models.map(m => (m.id === 'gemma-4-E4B-it-GGUF' ? { ...m, state: 'loaded' } : m)) };
+  assert.equal(W.modelOrder(loaded, 1 * G)[0], 'gemma-4-E4B-it-GGUF');
+  assert.equal(W.modelOrder(loaded, 9 * G)[0], 'gemma-4-12B-it-GGUF');
+  // ほかのモデル（qwen3）は使わない。入っていないモデルは選ばない
+  assert.deepEqual(W.modelOrder({ models: [{ id: 'gemma-4-E4B-it-GGUF' }, { id: 'qwen3-4b' }] }, 30 * G), ['gemma-4-E4B-it-GGUF']);
+  assert.deepEqual(W.modelOrder({ models: [{ id: 'qwen3-4b' }] }, 30 * G), []);
+  assert.deepEqual(W.modelOrder(null, 30 * G), []);
+});
+
+test('メモリが足りないエラーなら、軽いモデルで聞き直す', () => {
+  assert.ok(W.isMemoryError({ code: 'memory_low' }));
+  assert.ok(W.isMemoryError({ code: 'model_cooldown' }));
+  assert.ok(W.isMemoryError({ message: 'failed to allocate memory' }));
+  assert.ok(!W.isMemoryError({ code: 'context_length_exceeded', message: 'too long' }));
+  assert.ok(!W.isMemoryError({ message: 'fetch failed' }));
+  assert.equal(W.tierTitle('gemma-4-E4B-it-GGUF'), 'Gemma 4 E4B');
 });
 
 test('ストリームの行を分ける（途中で切れた行は次へ）', () => {
@@ -157,4 +179,22 @@ test('レジストリの出力から、lisorizon-winX を入れた場所を取�
 test('AI に聞くは既定でオン', () => {
   const { DEFAULT_PREFS } = require('../src/main/config');
   assert.equal(DEFAULT_PREFS.aiEnabled, true);
+});
+
+test('lisorizon-winX が止まっていても、入っているモデルをフォルダから調べる', () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'winx-models-'));
+  const old = process.env.LOCALAPPDATA;
+  process.env.LOCALAPPDATA = root;
+  const m = path.join(root, 'lisorizon-winX', 'models', 'ggml-org');
+  fs.mkdirSync(path.join(m, 'gemma-4-E2B-it-GGUF'), { recursive: true });
+  fs.writeFileSync(path.join(m, 'gemma-4-E2B-it-GGUF', 'gemma-4-E2B-it-Q4_0.gguf'), '');
+  fs.mkdirSync(path.join(m, 'gemma-4-E4B-it-GGUF'), { recursive: true });
+  fs.writeFileSync(path.join(m, 'gemma-4-E4B-it-GGUF', 'mmproj-gemma-4-E4B-it-Q8_0.gguf'), ''); // 本体がまだ無い（取りかけ）
+  try {
+    assert.deepEqual(W.modelsOnDisk().map(x => x.id), ['gemma-4-E2B-it-GGUF']);
+  } finally {
+    process.env.LOCALAPPDATA = old;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

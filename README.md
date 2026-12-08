@@ -158,7 +158,8 @@ See [API.md](API.md) (Japanese) for the endpoints: `GET /v1/status`, `/v1/timeta
 
 Ask a local AI — [lisorizon-winX](https://github.com/Lis-louis/lisorizon-WinX), running on your own PC — about a question you are stuck on. The Mac version (lisorizon-MLX) comes next.
 
-- **On by default** (turn it off in Settings → "AI に聞く（lisorizon-winX）"). It needs lisorizon-winX: one button in the AI window or Settings installs what is missing: lisorizon-winX (latest GitHub release, checked against the SHA-256 GitHub publishes; no admin rights) and a model that can read images — the "balanced" pick among Gemma 4 models (E4B with 15 GB+ of memory, otherwise E2B).
+- **On by default** (turn it off in Settings → "AI に聞く（lisorizon-winX）"). It needs lisorizon-winX: one button in the AI window or Settings installs what is missing: lisorizon-winX (latest GitHub release, checked against the SHA-256 GitHub publishes; no admin rights) and the answer models: of three image-capable Gemma 4 models (E2B light, E4B medium, 12B smart), only those this PC's memory can run.
+- Each question uses the smartest installed model that fits the memory free at that moment; if lisorizon-winX turns it away or unloads it for lack of memory, it asks again with the next smaller one.
 - **From the screen**: drag around a question in any app (e.g. a Google Form in Chrome). **Ctrl+Shift+Space** starts this from anywhere. **From this page**: reads the text of the page open in CampusHub's in-app browser (or just the selected part).
 - Two modes: **Answer only**, and **How to solve** (key point → hint → steps → answer, with the answer hidden until clicked).
 - Everything goes only to lisorizon-winX on 127.0.0.1; nothing leaves the PC, and the conversation is not saved. AI can be wrong — follow your instructor's rules on using AI.

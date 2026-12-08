@@ -22,6 +22,16 @@ function progress(t) {
   return `<div class="progress"><i style="width:${t.phase === 'download' ? pct : 100}%"></i></div>`;
 }
 
+/** 返答専用のモデル（main/winx.js の TIERS）：この PC で使うもの・入っているもの・足りないもの */
+function tierInfo() {
+  const all = A.tiers ?? [];
+  const wanted = all.filter(t => t.wanted), have = all.filter(t => t.installed), missing = wanted.filter(t => !t.installed);
+  const list = ts => ts.map(t => `${esc(t.title)}（${esc(t.label)}）`).join('・');
+  const gb = ts => Math.round(ts.reduce((n, t) => n + t.gb, 0) * 10) / 10;
+  return { wanted, have, missing, list, gb };
+}
+let hideMoreModels = false;
+
 /** lisorizon-winX の準備（入っていない・止まっている・モデルが無い） */
 function setup() {
   const w = A.winx, t = A.task;
@@ -37,19 +47,25 @@ function setup() {
   const err = t?.error ? `<div class="err small" style="color:var(--alert);margin-bottom:6px">${icon('triangle')} ${esc(t.error)}</div>` : '';
   if (!w.checked) return '';
   if (!w.installed) {
-    const r = A.recommended;
+    const T = tierInfo();
     return box(`${err}<b>AI を使うには、lisorizon-winX のインストールをお願いします。</b><br><span class="small">lisorizon-winX は、この PC の中で動く無料の AI です。問題や画面は PC の外に出ません。`
-      + `下のボタンで、lisorizon-winX（約 15 MB）と、この PC に合うモデル ${esc(r.title)}（約 ${r.gb} GB・画像も読めます）を続けて入れます。`
+      + `下のボタンで、lisorizon-winX（約 15 MB）と、この PC のメモリで動く返答用のモデル ${T.list(T.wanted)}（合計 約 ${T.gb(T.wanted)} GB）を続けて入れます。`
+      + '作業中で空きメモリが少ないときは軽いモデル、余裕があるときは賢いモデルに、聞くたびに自動で切り替えます。'
       + 'メモリ 8 GB 以上の PC で動きます。管理者の権限は要りません。</span>',
     b(icon('plus') + 'lisorizon-winX を入れて使えるようにする', 'setupAll', 'primary') + b('自分で入れる（配布ページ）', 'releases'));
   }
   if (!w.running) {
     return box(`${err}lisorizon-winX が止まっています（聞くと自動で起こします）。`, b(icon('refresh') + '起こす', 'start', 'primary') + b('lisorizon-winX を開く', 'openWinX'));
   }
-  if (!w.models.length) {
-    const r = A.recommended;
-    return box(`${err}<b>lisorizon-winX にモデル（AI の本体）がありません。</b><br><span class="small">この PC に合うおすすめは ${esc(r.title)}（約 ${r.gb} GB・画像も読めます）です。</span>`,
-      b(icon('plus') + `${esc(r.title)} を入れる`, 'pullModel', 'primary') + b('lisorizon-winX で選ぶ', 'openWinX'));
+  const T = tierInfo();
+  if (!T.have.length) {
+    return box(`${err}<b>返答に使うモデル（AI の本体）がありません。</b><br><span class="small">この PC のメモリで動く ${T.list(T.wanted)}（合計 約 ${T.gb(T.wanted)} GB・どれも画像を読めます）を入れます。`
+      + '空きメモリに合わせて、聞くたびに自動で切り替えます。</span>',
+    b(icon('plus') + `モデルを入れる（約 ${T.gb(T.missing)} GB）`, 'pullModel', 'primary'));
+  }
+  if (T.missing.length && !hideMoreModels && !t?.error) {
+    return box(`<span class="small">この PC では ${T.list(T.missing)} も使えます。空きメモリに余裕があるとき、より賢く答えます。</span>`,
+      b(icon('plus') + `残りのモデルを入れる（約 ${T.gb(T.missing)} GB）`, 'pullModel') + b('あとで', 'hideMoreModels'));
   }
   if (t?.error) return box(err, b('閉じる', 'clearTaskNote'));
   if (A.winx.protection === 'paused') return box(`${icon('clock')} PC を守るため、lisorizon-winX が一時停止しています。しばらくすると動きます。`);
@@ -74,7 +90,7 @@ function userView(h) {
 }
 
 function aiView(h, i) {
-  const meta = `<div class="meta">${icon('sparkles')}<span>${MODE_LABEL[h.mode] ?? ''}</span><span class="sp"></span>`
+  const meta = `<div class="meta">${icon('sparkles')}<span>${MODE_LABEL[h.mode] ?? ''}${h.model ? `・${esc(h.model)}` : ''}</span><span class="sp"></span>`
     + (h.done && h.content ? `<button class="iconbtn" data-act="copy" data-i="${i}" title="答えをコピー">${icon('copy')}</button>` : '') + '</div>';
   let body = '';
   if (h.content) {
@@ -83,6 +99,7 @@ function aiView(h, i) {
   } else if (!h.done) {
     body = `<div class="thinking"><span class="spin"></span>${h.reasoning ? `考えています…（${h.reasoning.toLocaleString()} 字）` : '読んでいます…（はじめは AI の読み込みに少しかかります）'}</div>`;
   }
+  if (h.note) body = `<div class="tiny">${icon('leaf')} ${esc(h.note)}</div>` + body;
   if (h.error) body += `<div class="err">${icon('triangle')}<span>${esc(h.error)}</span></div>`;
   return `<div class="msg-ai" data-i="${i}">${meta}${body}</div>`;
 }
@@ -95,7 +112,9 @@ function renderMsgs() {
 }
 
 function renderComposer() {
-  const canAsk = A.enabled && !A.busy && A.winx.installed && !(A.task && !A.task.error);
+  // モデルを取っているあいだも、入っているモデルがあれば聞ける
+  const working = A.task && !A.task.error && !(A.task.kind === 'pull' && tierInfo().have.length);
+  const canAsk = A.enabled && !A.busy && A.winx.installed && !working;
   $('screen').innerHTML = icon('scan') + '画面から';
   $('page').innerHTML = icon('textbook') + 'このページから';
   $('send').innerHTML = icon('send') + '送る';
@@ -114,10 +133,8 @@ function renderComposer() {
     sel.dataset.key = key;
   }
 
-  const models = A.winx.models;
-  const modelSel = models.length > 1
-    ? `<select class="input" data-act-change="model" title="使うモデル">${models.map(m => `<option value="${esc(m.id)}" ${m.id === A.model ? 'selected' : ''}>${esc(m.id)}</option>`).join('')}</select>`
-    : `<span>${esc(A.model ?? (A.winx.running ? 'モデルなし' : 'lisorizon-winX は止まっています'))}</span>`;
+  const cur = (A.tiers ?? []).find(t => t.id === A.model);
+  const modelSel = `<span title="聞くたびに、そのときの空きメモリで動くいちばん賢いモデルを選びます">${cur ? `自動：${esc(cur.title)}` : esc(A.winx.running ? 'モデルなし' : 'lisorizon-winX は止まっています')}</span>`;
   $('foot').innerHTML = `<span class="tiny">モデル</span>${modelSel}`
     + `<label class="switch small" title="答える前に考えます。正しくなりやすいかわりに、時間がかかります"><input type="checkbox" data-act-change="think" ${A.think ? 'checked' : ''}><span>よく考えてから答える</span></label>`
     + `<span style="flex:1"></span><button class="iconbtn" data-act="settings" title="キャンパスハブの設定">${icon('sliders')}</button>`;
@@ -153,6 +170,7 @@ const actions = {
   releases: () => assist.act('openWinX'),
   settings: () => assist.act('openSettings'),
   clearTaskNote: () => { A.task = null; render(); },
+  hideMoreModels: () => { hideMoreModels = true; render(); },
   copy: d => {
     const h = A.history[Number(d.i)];
     if (h?.content) assist.act('copyText', h.content);
@@ -177,7 +195,6 @@ document.addEventListener('toggle', e => {
 document.addEventListener('change', e => {
   const el = e.target;
   if (el.id === 'course') assist.act('setCourse', el.value);
-  if (el.dataset.actChange === 'model') assist.act('setModel', el.value);
   if (el.dataset.actChange === 'think') assist.act('setThink', el.checked);
 });
 

@@ -107,37 +107,85 @@ function openApp() {
   return true;
 }
 
-// MARK: - モデル
-
-/** 画像も読める、おすすめの順（lisorizon-winX のおすすめと同じ Gemma 4） */
-const PREFERRED = [/gemma-4-E4B/i, /gemma-4-E2B/i, /gemma-4-12B/i, /gemma/i, /qwen.*vl/i];
+// MARK: - モデル（返答専用の 3 つ）
 
 /**
- * 使うモデルを決める：選んだもの → 最後に使ったもの → 読み込み済み → おすすめの順 → 最初。無ければ null
- * @param {{models?: {id:string, state?:string, fits?:boolean}[], recent?: string|null}} st
+ * キャンパスハブが答えに使うモデル（返答専用）。3 つとも画像を読める Gemma 4。
+ * need：動かすのに要るメモリ（GiB。lisorizon-winX のおすすめの表と同じ：モデル＋画像の部品＋16k 字句の会話）
+ * minTotal：入れる PC のメモリ（GiB。Windows が見せる量。16 GB の PC は 15.x と見える）
+ * 学生が lisorizon-winX に入れたほかのモデルは使わない（PC ごとに動きがばらつかないように）
  */
-function pickModel(st, wanted) {
-  const ms = (st?.models ?? []).filter(m => m && typeof m.id === 'string');
-  if (!ms.length) return null;
-  if (wanted && ms.some(m => m.id === wanted)) return wanted;
-  if (st.recent && ms.some(m => m.id === st.recent)) return st.recent;
-  const loaded = ms.find(m => m.state === 'loaded' || m.state === 'busy');
-  if (loaded) return loaded.id;
-  const ok = ms.filter(m => m.fits !== false);
-  for (const re of PREFERRED) { const m = ok.find(x => re.test(x.id)); if (m) return m.id; }
-  return (ok[0] ?? ms[0]).id;
+const TIERS = [
+  { key: 'light', id: 'gemma-4-E2B-it-GGUF', repo: 'ggml-org/gemma-4-E2B-it-GGUF:Q4_0', title: 'Gemma 4 E2B', label: '軽い', gb: 3.2, need: 3.44, minTotal: 0 },
+  { key: 'mid', id: 'gemma-4-E4B-it-GGUF', repo: 'ggml-org/gemma-4-E4B-it-GGUF:Q4_0', title: 'Gemma 4 E4B', label: 'ふつう', gb: 4.8, need: 5.67, minTotal: 12 },
+  { key: 'high', id: 'gemma-4-12B-it-GGUF', repo: 'ggml-org/gemma-4-12B-it-GGUF:Q4_0', title: 'Gemma 4 12B', label: '賢い', gb: 6.9, need: 12.12, minTotal: 24 },
+];
+/** lisorizon-winX は、空きがモデル＋2 GB に満たないと読み込まない（README「保護」） */
+const LOAD_MARGIN_GB = 2;
+const GiB = 1024 ** 3;
+
+/** この PC に入れるモデル（メモリで動くものだけ。軽い順） */
+function tiersFor(totalBytes = os.totalmem()) {
+  const total = totalBytes / GiB;
+  return TIERS.filter(t => total >= t.minTotal);
 }
 
 /**
- * はじめに入れるモデル。lisorizon-winX のおすすめ（軽い・ちょうどいい・高性能）の「ちょうどいい」と同じ考え方で、
- * ただし画面を読むので、画像を読める Gemma 4 の中から選ぶ（lisorizon-winX の「ちょうどいい」は画像を読めない Qwen3 のことがある）。
- * 軽い＝E2B、高性能＝12B（速い GPU が無いと遅いので、ここでは選ばない）→ あいだの E4B。メモリが少ない PC（15 GB 未満）は E2B
+ * 3 つのモデルの様子：この PC で使うか（wanted）・入っているか・読み込み済みか。
+ * @param {{models?: {id:string, state?:string}[]}|null} st  lisorizon-winX の状態
  */
-function recommendedModel(totalBytes = os.totalmem()) {
-  const gb = totalBytes / 1024 ** 3;
-  return gb >= 15
-    ? { repo: 'ggml-org/gemma-4-E4B-it-GGUF:Q4_0', id: 'gemma-4-E4B-it-GGUF', title: 'Gemma 4 E4B', gb: 4.8 }
-    : { repo: 'ggml-org/gemma-4-E2B-it-GGUF:Q4_0', id: 'gemma-4-E2B-it-GGUF', title: 'Gemma 4 E2B', gb: 3.2 };
+function tierPlan(st, totalBytes = os.totalmem()) {
+  const wanted = new Set(tiersFor(totalBytes).map(t => t.key));
+  return TIERS.map(t => {
+    const m = (st?.models ?? []).find(x => x.id === t.id);
+    return { key: t.key, id: t.id, title: t.title, label: t.label, gb: t.gb, wanted: wanted.has(t.key), installed: !!m, loaded: m?.state === 'loaded' || m?.state === 'busy' };
+  });
+}
+
+/**
+ * 聞く順（はじめに使うモデル → だめなときに聞き直すモデル）。入っている 3 つのうち、
+ * 今の空きメモリで読み込めるいちばん賢いものから、軽い順に並べる。どれも入っていなければ空。
+ * 空き：今の空き＋読み込み済みの 3 つが使っている分（lisorizon-winX は、使っていないモデルを降ろして入れ替える）。
+ * 読み込めるものが無いときも、いちばん軽いものを試す（lisorizon-winX が判断し、だめなら memory_low で断る）
+ */
+function modelOrder(st, freeBytes = os.freemem()) {
+  const plan = tierPlan(st, Infinity).filter(t => t.installed);
+  if (!plan.length) return [];
+  const free = freeBytes / GiB + plan.filter(t => t.loaded).reduce((n, t) => n + TIERS.find(x => x.key === t.key).need, 0);
+  const fits = t => t.loaded || TIERS.find(x => x.key === t.key).need + LOAD_MARGIN_GB <= free;
+  const best = [...plan].reverse().find(fits) ?? plan[0];
+  return plan.slice(0, plan.indexOf(best) + 1).reverse().map(t => t.id);
+}
+
+/**
+ * lisorizon-winX が止まっているときに、入っているモデルをフォルダから調べる（モデルのフォルダ\作者\名前\*.gguf。名前が一覧の id）。
+ * フォルダは設定（config.json の models.folder）か、%LOCALAPPDATA%\lisorizon-winX\models
+ */
+function modelsOnDisk() {
+  const c = readJSON(path.join(home(), 'config.json'));
+  const root = typeof c?.models?.folder === 'string' && c.models.folder ? c.models.folder : path.join(home(), 'models');
+  const out = [];
+  let authors = [];
+  try { authors = fs.readdirSync(root, { withFileTypes: true }).filter(d => d.isDirectory()); } catch { return out; }
+  for (const a of authors) {
+    let names = [];
+    try { names = fs.readdirSync(path.join(root, a.name), { withFileTypes: true }).filter(d => d.isDirectory()); } catch {}
+    for (const n of names) {
+      let files = [];
+      try { files = fs.readdirSync(path.join(root, a.name, n.name)); } catch {}
+      // 取りかけ（.part など）ではなく、本体の .gguf があるものだけ
+      if (files.some(f => /\.gguf$/i.test(f) && !/mmproj/i.test(f))) out.push({ id: n.name, state: 'not_loaded' });
+    }
+  }
+  return out;
+}
+
+const tierTitle = id => TIERS.find(t => t.id === id)?.title ?? id;
+
+/** メモリが足りないなどで、軽いモデルで聞き直せば答えられそうなエラーか */
+function isMemoryError(e) {
+  return ['memory_low', 'model_cooldown', 'model_in_use', 'protection_paused'].includes(e?.code)
+    || /memory|メモリ|unload|降ろ|out of|alloc/i.test(String(e?.message ?? ''));
 }
 
 /** モデルのダウンロードを頼む（進み具合は status().download） */
@@ -300,6 +348,6 @@ function ensureShortcuts(exe, { desktop, writeLink }) {
 
 module.exports = {
   ensureShortcuts, parseInstallLocation, forgetInstallDir,
-  REPO, RELEASES_PAGE, DEFAULT_PORT, port, exePath, status, start, openApp, pickModel, recommendedModel, pull,
+  REPO, RELEASES_PAGE, DEFAULT_PORT, port, exePath, status, start, openApp, TIERS, tiersFor, tierPlan, modelOrder, modelsOnDisk, tierTitle, isMemoryError, pull,
   errorText, feedSSE, chat, pickInstaller, install,
 };

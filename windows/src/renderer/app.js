@@ -513,10 +513,13 @@ function aiCard() {
   const pr = S.prefs, ai = S.ai;
   let body = toggle('AI に聞くを使う', 'aiEnabled')
     + '<div class="small">わからない問題を、この PC の中で動く AI（lisorizon-winX）に聞けます。画面の範囲を選ぶか、アプリ内ブラウザで開いているページを読みます。'
-    + '使うには lisorizon-winX と AI のモデル（画像も読める Gemma 4。約 3〜5 GB）のインストールが必要です（下のボタンか「AI に聞く」の窓から入れられます）。'
+    + '使うには lisorizon-winX と、この PC のメモリで動く返答用のモデル（画像も読める Gemma 4 を最大 3 つ）のインストールが必要です（下のボタンか「AI に聞く」の窓から入れられます）。'
+    + '聞くたびに、そのときの空きメモリで動くいちばん賢いモデルを選び、メモリが足りなければ軽いモデルで聞き直します。'
     + '問題や画面は PC の外に出ません。AI はまちがえることがあります。授業や試験で AI を使ってよいかは、先生の指示に従ってください。</div>';
   if (pr.aiEnabled && ai) {
     const w = ai.winx, t = ai.task;
+    const tiers = ai.tiers ?? [], wanted = tiers.filter(x => x.wanted), missing = wanted.filter(x => !x.installed);
+    const gb = ts => Math.round(ts.reduce((n, x) => n + x.gb, 0) * 10) / 10;
     let st;
     if (t && !t.error) {
       const what = t.kind === 'install' ? (t.phase === 'install' ? 'lisorizon-winX を入れています…' : `lisorizon-winX をダウンロードしています…（${t.percent ?? 0}%）`)
@@ -524,27 +527,29 @@ function aiCard() {
       st = statusMsg('loading', what);
     } else if (!w.checked) st = statusMsg('loading', 'lisorizon-winX を探しています…');
     else if (!w.installed) {
-      const r = ai.recommended;
       st = `<div class="status notConfigured"><span class="ic">${icon('userKey')}</span><div><div class="msg">AI を使うには、lisorizon-winX（この PC の中で動く無料の AI）のインストールをお願いします。`
-        + `ボタンを押すと、lisorizon-winX（約 15 MB）と、この PC に合うモデル ${esc(r.title)}（約 ${r.gb} GB）を続けて入れます。メモリ 8 GB 以上の PC で動きます。</div>`
+        + `ボタンを押すと、lisorizon-winX（約 15 MB）と、この PC のメモリで動くモデル ${wanted.map(x => esc(x.title)).join('・')}（合計 約 ${gb(wanted)} GB）を続けて入れます。メモリ 8 GB 以上の PC で動きます。</div>`
         + `<div class="row">${btn(icon('plus') + 'lisorizon-winX を入れて使えるようにする', 'aiSetupAll', {}, 'primary')}${btn('配布ページを開く', 'openExternal', { url: ai.releases })}</div></div></div>`;
     } else if (!w.running) {
       st = `<div class="status info"><span class="ic">${icon('leaf')}</span><div><div class="msg">lisorizon-winX は入っていますが、止まっています（聞くときに自動で起こします）。</div>`
         + `<div class="row">${btn('今すぐ起こす', 'aiStart')}${btn('lisorizon-winX を開く', 'aiOpenWinX')}</div></div></div>`;
-    } else if (!w.models.length) {
-      const r = ai.recommended;
-      st = `<div class="status notConfigured"><span class="ic">${icon('userKey')}</span><div><div class="msg">lisorizon-winX ${esc(w.version ?? '')} が動いていますが、モデル（AI の本体）がありません。おすすめは ${esc(r.title)}（約 ${r.gb} GB・画像も読めます）です。</div>`
-        + `<div class="row">${btn(icon('plus') + `${esc(r.title)} を入れる`, 'aiPullModel', {}, 'primary')}${btn('lisorizon-winX で選ぶ', 'aiOpenWinX')}</div></div></div>`;
     } else {
-      st = `<div class="small">${icon('checkCircle')} lisorizon-winX ${esc(w.version ?? '')} が動いています（モデル ${w.models.length} 個）。</div>`;
+      st = `<div class="small">${icon('checkCircle')} lisorizon-winX ${esc(w.version ?? '')} が動いています。</div>`;
+    }
+    // 返答専用の 3 つのモデル
+    if (w.installed) {
+      st += '<div class="small" style="margin-top:6px"><b>返答に使うモデル</b>（聞くたびに空きメモリで切り替え）</div>' + tiers.map(x => {
+        const state = x.installed ? chip(x.loaded ? '読み込み済み' : '入っている', 'ok', 'checkCircle')
+          : x.wanted ? chip('まだ入れていない', 'warn') : chip('この PC のメモリでは使わない', 'subtle');
+        return `<div class="row"><span style="flex:1">${esc(x.title)}<small class="tiny">（${esc(x.label)}・約 ${x.gb} GB）</small></span>${state}</div>`;
+      }).join('');
+      if (missing.length && w.running && !(t && !t.error)) st += `<div class="row">${btn(icon('plus') + `足りないモデルを入れる（約 ${gb(missing)} GB）`, 'aiPullModel', {}, 'primary')}</div>`;
     }
     if (t?.error) st += statusMsg('error', t.error);
     const sel = (key, opts) => `<select class="input" style="width:auto" data-pref-str="${key}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${pr[key] === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
-    const models = w.models.length > 1
-      ? `<div class="row"><span style="flex:1">使うモデル</span>${sel('aiModel', [['', '自動'], ...w.models.map(m => [m.id, m.id])])}</div>` : '';
     body += '<hr>' + st
       + `<div class="row"><span style="flex:1">はじめのモード</span>${sel('aiMode', [['answer', '答えだけ'], ['explain', '解き方（答えは隠す）']])}</div>`
-      + models + toggle('よく考えてから答える（正しくなりやすいが、時間がかかる）', 'aiThink')
+      + toggle('よく考えてから答える（正しくなりやすいが、時間がかかる）', 'aiThink')
       + `<div class="small">${esc(ai.shortcut)} を押すと、どの画面からでも範囲を選んで聞けます。`
       + (ai.shortcutOK === false ? '<b style="color:var(--alert)">（ほかのアプリがこのキーを使っているため、登録できませんでした）</b>' : '') + '</div>'
       + `<div class="row">${btn(icon('sparkles') + 'AI に聞くを開く', 'aiOpen', {}, 'primary')}</div>`;
@@ -777,13 +782,15 @@ const actions = {
     if (await hub.act('confirm', 'lisorizon-winX（この PC の中で動く AI）を GitHub から取ってきて入れますか？（約 15 MB。自分のアカウントにだけ入り、管理者の権限は要りません）', '入れる')) hub.act('aiInstall');
   },
   aiSetupAll: async () => {
-    const r = S.ai?.recommended;
-    if (await hub.act('confirm', `lisorizon-winX（この PC の中で動く AI・約 15 MB）を GitHub から、モデル ${r?.title ?? ''}（約 ${r?.gb ?? '?'} GB）を Hugging Face から取ってきて入れますか？自分のアカウントにだけ入り、管理者の権限は要りません。`, '入れる')) hub.act('aiSetupAll');
+    const ws = (S.ai?.tiers ?? []).filter(x => x.wanted);
+    const gb = Math.round(ws.reduce((n, x) => n + x.gb, 0) * 10) / 10;
+    if (await hub.act('confirm', `lisorizon-winX（この PC の中で動く AI・約 15 MB）を GitHub から、モデル ${ws.map(x => x.title).join('・')}（合計 約 ${gb} GB）を Hugging Face から取ってきて入れますか？自分のアカウントにだけ入り、管理者の権限は要りません。`, '入れる')) hub.act('aiSetupAll');
   },
   aiStart: () => hub.act('aiStart'),
   aiPullModel: async () => {
-    const r = S.ai?.recommended;
-    if (await hub.act('confirm', `モデル ${r?.title ?? ''}（約 ${r?.gb ?? '?'} GB）を Hugging Face からダウンロードしますか？lisorizon-winX が取ってきます。`, 'ダウンロードする')) hub.act('aiPullModel');
+    const ms = (S.ai?.tiers ?? []).filter(x => x.wanted && !x.installed);
+    const gb = Math.round(ms.reduce((n, x) => n + x.gb, 0) * 10) / 10;
+    if (await hub.act('confirm', `モデル ${ms.map(x => x.title).join('・')}（合計 約 ${gb} GB）を Hugging Face からダウンロードしますか？lisorizon-winX が取ってきます。`, 'ダウンロードする')) hub.act('aiPullModel');
   },
   aiOpenWinX: () => hub.act('aiOpenWinX'),
   bmenu: (_d, el) => { const r = el.getBoundingClientRect(); hub.act('browserMenu', currentService(), r.left, r.bottom); },

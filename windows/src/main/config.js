@@ -43,7 +43,6 @@ const DEFAULT_PREFS = Object.freeze({
   aiEnabled: true,
   aiMode: 'answer', // answer（答えだけ）・explain（解き方）
   aiThink: true, // 答える前に考える（正しくなりやすいが、時間がかかる）
-  aiModel: '', // 使うモデル（空なら自動）
   aiPinned: true, // AI の窓を、ほかの窓の上に出す
   // 時限の時刻。時間割の見出しに時刻が無いときに API で使う（Mac 版 AppPreferences.defaultPeriodTimes と同じ）
   periodTimes: { 1: '09:00-10:30', 2: '10:40-12:10', 3: '13:00-14:30', 4: '14:40-16:10', 5: '16:20-17:50', 6: '18:00-19:30', 7: '' },
