@@ -5,7 +5,7 @@
 // - 送る先は 127.0.0.1 の lisorizon-winX だけ。やりとりは保存しない（窓を閉じても残るが、アプリを終了すると消える）
 
 const path = require('node:path');
-const { BrowserWindow, desktopCapturer, globalShortcut, ipcMain, nativeImage, net, screen, shell } = require('electron');
+const { app, BrowserWindow, desktopCapturer, globalShortcut, ipcMain, nativeImage, net, screen, shell } = require('electron');
 const WinX = require('./winx');
 const Prompts = require('./assist-prompts');
 
@@ -94,9 +94,7 @@ class Assist {
         try { this.shortcutOK = globalShortcut.register(SHORTCUT, () => this.askScreen()); } catch { this.shortcutOK = false; }
       }
       this.startPolling();
-      this.autoSetup();
     } else {
-      this.autoTried = false;
       if (this.shortcutOK) globalShortcut.unregister(SHORTCUT);
       this.shortcutOK = null;
       this.stopPolling();
@@ -129,19 +127,19 @@ class Assist {
   setTask(t) { this.task = t; this.emit(); }
 
   /**
-   * オンにしたら、足りないものを自動で入れる：lisorizon-winX → 画像を読めるおすすめのモデル。
-   * 失敗したら、ボタンで入れ直せる（自動で試すのは起動ごとに 1 回）
+   * 「AI を使えるようにする」：足りないものを順に入れる（lisorizon-winX → 画像を読めるおすすめのモデル）。
+   * 利用者が押したときだけ動く（オンにしただけでは、何も取ってこない）
    */
-  async autoSetup() {
-    if (!this.enabled || this.autoTried || (this.task && !this.task.error)) return;
-    this.autoTried = true;
+  async setupAll() {
+    if (!this.enabled || (this.task && !this.task.error)) return;
     if (!WinX.exePath() && !(await WinX.status())) {
       await this.install();
       if (this.task?.error || !this.enabled) return;
     }
     let st = await WinX.status();
     if (!st && (await WinX.start())) st = await WinX.status();
-    if (st && this.enabled && !(st.models ?? []).length) await this.pullModel();
+    if (!st) { this.setTask({ kind: 'start', error: 'lisorizon-winX を起こせませんでした。lisorizon-winX を開いて、設定の「API」で「ほかのアプリから使う」をオンにしてください' }); return; }
+    if (this.enabled && !(st.models ?? []).length) await this.pullModel();
   }
 
   async install() {
@@ -150,6 +148,10 @@ class Assist {
     try {
       const version = await WinX.install(p => this.setTask({ kind: 'install', ...p }), (u, o) => net.fetch(u, o));
       this.store.diag('AI', `lisorizon-winX ${version} を入れました`);
+      // 窓を出さずに入れても、デスクトップとスタート メニューから開けるように
+      const made = WinX.ensureShortcuts(WinX.exePath(), { desktop: app.getPath('desktop'), writeLink: (f, o) => shell.writeShortcutLink(f, 'create', o) });
+      if (made.length) this.store.diag('AI', `lisorizon-winX のショートカットを作りました（${made.length}件）`);
+      this.store.setToast('lisorizon-winX を入れました。デスクトップとスタート メニューからも開けます');
       this.setTask({ kind: 'start', phase: 'start' });
       if (!(await WinX.start())) throw new Error('lisorizon-winX を起こせませんでした');
       this.setTask(null);
@@ -315,6 +317,8 @@ class Assist {
   /** 画面の範囲を選んで聞く（Ctrl+Shift+Space・窓の「画面から」） */
   async askScreen(text = '') {
     if (!this.enabled || this.busy || this.overlay) return;
+    // まだ lisorizon-winX が入っていなければ、範囲を選ばせずに、入れてもらう案内を出す
+    if (!WinX.exePath() && !(await WinX.status())) { this.open(); return; }
     const shot = await this.captureRegion();
     this.open();
     if (!shot) return;
@@ -439,6 +443,7 @@ class Assist {
       setCourse: c => { this.course = String(c ?? '').slice(0, 200); this.emit(); },
       setPinned: on => this.setPinned(on),
       install: () => this.install(),
+      setupAll: () => this.setupAll(),
       start: () => this.start(),
       pullModel: () => this.pullModel(),
       openWinX: () => this.openWinX(),

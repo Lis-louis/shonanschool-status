@@ -29,14 +29,45 @@ function port() {
   return Number.isInteger(p) && p >= 1024 && p <= 65535 ? p : DEFAULT_PORT;
 }
 
-/** アプリの場所（見つからなければ null） */
+/** 入れた場所（レジストリのアンインストールの項目 InstallLocation）。読めなければ null。何度も読まないよう 30 秒覚える */
+let regCache = { at: 0, dir: null };
+function registryInstallDir() {
+  if (process.platform !== 'win32') return null;
+  if (Date.now() - regCache.at < 30000) return regCache.dir;
+  let dir = null;
+  try {
+    const out = require('node:child_process').execFileSync('reg', ['query', 'HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\lisorizon-winX', '/v', 'InstallLocation'],
+      { encoding: 'utf8', windowsHide: true, timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] });
+    dir = parseInstallLocation(out);
+  } catch {}
+  regCache = { at: Date.now(), dir };
+  return dir;
+}
+
+/** reg query の出力から InstallLocation（"…" のかっこは外す）を取り出す */
+function parseInstallLocation(out) {
+  const m = /InstallLocation\s+REG_(?:EXPAND_)?SZ\s+(.+)/i.exec(String(out ?? ''));
+  return m ? m[1].trim().replace(/^"|"$/g, '') || null : null;
+}
+
+/**
+ * アプリの場所（見つからなければ null）。
+ * インストーラー（Tauri の NSIS・自分のアカウントにだけ入れる）の既定は %LOCALAPPDATA%\lisorizon-winX（設定やモデルと同じフォルダ）。
+ * 入れる場所を選んだ人や前の版は %LOCALAPPDATA%\Programs\lisorizon-winX などにあるので、レジストリの入れた場所も見る
+ */
 function exePath() {
   const places = [];
+  const reg = registryInstallDir();
+  if (reg) places.push(path.join(reg, 'lisorizon-winX.exe'));
+  places.push(path.join(home(), 'lisorizon-winX.exe'));
   if (process.env.LOCALAPPDATA) places.push(path.join(process.env.LOCALAPPDATA, 'Programs', 'lisorizon-winX', 'lisorizon-winX.exe'));
   const r = readJSON(path.join(home(), 'running.json'));
   if (typeof r?.exe === 'string' && /lisorizon-winX\.exe$/i.test(r.exe)) places.push(r.exe);
   return places.find(p => { try { return fs.statSync(p).isFile(); } catch { return false; } }) ?? null;
 }
+
+/** 入れたあとは、レジストリを読み直す */
+function forgetInstallDir() { regCache = { at: 0, dir: null }; }
 
 const base = () => `http://127.0.0.1:${port()}`;
 
@@ -240,6 +271,7 @@ async function install(onProgress, netFetch = fetch) {
       p.on('exit', resolve);
     });
     if (code !== 0) throw new Error(`インストーラーが止まりました（終了コード ${code}）`);
+    forgetInstallDir();
     if (!exePath()) throw new Error('入れ終わりましたが、lisorizon-winX が見つかりません');
     return inst.version;
   } finally {
@@ -247,7 +279,27 @@ async function install(onProgress, netFetch = fetch) {
   }
 }
 
+/**
+ * デスクトップとスタート メニューに lisorizon-winX のショートカットが無ければ作る（入れた直後だけ呼ぶ。
+ * 窓を出さずに入れたときにも、ふつうのアプリとして開けるように）。作ったショートカットの場所を返す
+ * @param {{ desktop: string, writeLink: (file: string, opts: object) => boolean }} env
+ */
+function ensureShortcuts(exe, { desktop, writeLink }) {
+  const made = [];
+  const startMenu = process.env.APPDATA ? path.join(process.env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs') : null;
+  for (const dir of [desktop, startMenu].filter(Boolean)) {
+    const lnk = path.join(dir, 'lisorizon-winX.lnk');
+    if (fs.existsSync(lnk)) continue;
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      if (writeLink(lnk, { target: exe, cwd: path.dirname(exe), icon: exe, iconIndex: 0, appUserModelId: 'com.lisorizon.winx', description: 'lisorizon-winX — PC を守ることを優先するローカル AI' })) made.push(lnk);
+    } catch {}
+  }
+  return made;
+}
+
 module.exports = {
+  ensureShortcuts, parseInstallLocation, forgetInstallDir,
   REPO, RELEASES_PAGE, DEFAULT_PORT, port, exePath, status, start, openApp, pickModel, recommendedModel, pull,
   errorText, feedSSE, chat, pickInstaller, install,
 };

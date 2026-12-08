@@ -55,5 +55,7 @@ body.aiwin { display: flex; flex-direction: column; height: 100vh; overflow: hid
 .aiwin footer .foot { font-size: 11px; color: var(--subtle); gap: 8px; flex-wrap: nowrap; }
 .aiwin footer .foot select { width: auto; min-width: 0; max-width: 46%; padding: 2px 8px; font-size: 11px; border-radius: 8px; }
 .aiwin footer .foot .switch { flex: none; white-space: nowrap; }
+.aiwin footer .foot > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.aiwin footer .foot > span.tiny { flex: none; overflow: visible; }
 .aiwin footer .foot .switch span { flex: none; }
 .aiwin .note { font-size: 11px; color: var(--subtle); }

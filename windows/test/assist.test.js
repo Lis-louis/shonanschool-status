@@ -125,3 +125,36 @@ test('解き方モードでは【答え】を折りたたむ。開いたもの�
   assert.doesNotMatch(MD.render(md), /details/);
   assert.equal(MD.countAnswers(md), 2);
 });
+
+test('入れたあと、無いショートカットだけを作る', () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'winx-lnk-'));
+  const old = process.env.APPDATA;
+  process.env.APPDATA = path.join(root, 'appdata');
+  const desktop = path.join(root, 'desktop');
+  fs.mkdirSync(desktop);
+  fs.writeFileSync(path.join(desktop, 'lisorizon-winX.lnk'), ''); // デスクトップにはもうある
+  const calls = [];
+  const exe = 'C:/x/lisorizon-winX.exe';
+  const made = W.ensureShortcuts(exe, { desktop, writeLink: (f, o) => { calls.push([f, o]); return true; } });
+  process.env.APPDATA = old;
+  assert.equal(made.length, 1);
+  assert.match(made[0], /Start Menu[\\/]Programs[\\/]lisorizon-winX\.lnk$/);
+  assert.equal(calls[0][1].target, exe);
+  assert.equal(calls[0][1].appUserModelId, 'com.lisorizon.winx');
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('レジストリの出力から、lisorizon-winX を入れた場所を取り出す', () => {
+  const out = '\r\nHKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\lisorizon-winX\r\n'
+    + '    InstallLocation    REG_SZ    "C:\Users\a\AppData\Local\lisorizon-winX"\r\n\r\n';
+  assert.equal(W.parseInstallLocation(out), 'C:\Users\a\AppData\Local\lisorizon-winX');
+  assert.equal(W.parseInstallLocation('    InstallLocation    REG_SZ    D:\Apps\lisorizon-winX\r\n'), 'D:\Apps\lisorizon-winX');
+  assert.equal(W.parseInstallLocation('エラー: 指定されたレジストリ キーまたは値が見つかりませんでした。'), null);
+  assert.equal(W.parseInstallLocation(''), null);
+});
+
+test('AI に聞くは既定でオン', () => {
+  const { DEFAULT_PREFS } = require('../src/main/config');
+  assert.equal(DEFAULT_PREFS.aiEnabled, true);
+});

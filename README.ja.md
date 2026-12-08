@@ -157,10 +157,10 @@ git pull
 
 わからない問題を、**この PC の中で動く AI**（[lisorizon-winX](https://github.com/Lis-louis/lisorizon-WinX)）に聞けます。Mac 版（lisorizon-MLX）はこのあと作ります。
 
-- **既定はオフ**です。設定 ›「AI に聞く（lisorizon-winX）」でオンにします。
-- オンにすると、足りないものを**自動で入れます**：lisorizon-winX（GitHub の最新の版を取り、GitHub が示す SHA-256 と合うかを確かめてから入れます。管理者の権限は要りません）と、
+- **既定でオン**です（いらなければ、設定 ›「AI に聞く（lisorizon-winX）」で切れます）。使うには **lisorizon-winX のインストールが必要**です。
+  「AI に聞く」の窓か設定の「lisorizon-winX を入れて使えるようにする」を押すと、足りないものを続けて入れます：lisorizon-winX（GitHub の最新の版を取り、GitHub が示す SHA-256 と合うかを確かめてから入れます。管理者の権限は要りません）と、
   モデル（AI の本体）。モデルは lisorizon-winX のおすすめの「ちょうどいい」と同じ考え方で、画像を読める Gemma 4 から選びます（メモリ 15 GB 以上なら E4B・約 4.8 GB、それより少なければ E2B・約 3.2 GB）。
-  失敗したときは、設定と「AI に聞く」の窓のボタンで入れ直せます。自分で入れるときは [Releases](https://github.com/Lis-louis/lisorizon-WinX/releases/latest) から。
+  入れるとデスクトップとスタート メニューに lisorizon-winX のアイコンができ、ふつうのアプリとしても使えます。失敗したときは、同じボタンで入れ直せます。自分で入れるときは [Releases](https://github.com/Lis-louis/lisorizon-WinX/releases/latest) から。
 - 聞き方は 2 つです。
   - **画面から**：問題をドラッグで囲むと、その部分を AI が読みます。Chrome の Google フォームなど、どのアプリでも使えます。**Ctrl+Shift+Space** でどの画面からでも始められます。
   - **このページから**：キャンパスハブのブラウザで開いている Moodle のページ（小テスト・課題の説明など）の文を読みます。一部を選んでから押すと、そこだけを読みます。

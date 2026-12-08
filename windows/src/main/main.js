@@ -252,6 +252,7 @@ function registerIPC() {
     aiAskPage: () => store.assist.askPage(),
     aiAskScreen: () => store.assist.askScreen(),
     aiInstall: () => store.assist.install(),
+    aiSetupAll: () => store.assist.setupAll(),
     aiStart: () => store.assist.start(),
     aiPullModel: () => store.assist.pullModel(),
     aiOpenWinX: () => store.assist.openWinX(),

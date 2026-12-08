@@ -82,9 +82,16 @@
 - Google フォームは大学のドメインではないので、アプリ内ブラウザでは開かず既定のブラウザで開く（今まで通り）。そのため Google フォームは「画面から」で聞く。
 - lisorizon-winX：API は既定でオフだが `--serve` で起こせば始まる。鍵なし（`require_key` が既定のオフ）でモデルの取得（`/api/v1/models/pull`）もできる。鍵が要る設定だと断られるので、そのときは lisorizon-winX の画面で入れるよう案内する。
 - 2026-12-08 に実機（Windows・lisorizon-winX 0.1.3・gemma-4-E2B）で確認：止まっている lisorizon-winX を自動で起こして答える／画面の範囲を選んで聞く（画像つき）。
-- オンにしたら自動で入れる（`Assist.autoSetup`、起動ごとに 1 回）：lisorizon-winX → モデル。モデルは利用者の案「lisorizon のおすすめの中間を自動で入れる」から。
-  ただし lisorizon-winX の「ちょうどいい」は画像を読めない Qwen3 のことがあり、そのおすすめは API で取れないので、画像を読める Gemma 4 の中のあいだ（E4B、メモリ 15 GB 未満は E2B）を `WinX.recommendedModel` で選ぶ。
-- **未確認**：「lisorizon-winX を入れる」（まだ入っていない PC でのインストール）／「おすすめのモデルを入れる」／「このページから」を Moodle の小テストで／解き方モードの画面での見た目／Google フォームの実物で答えの正しさ。
+- 0.8.1：既定でオン（利用者の指示。0.8.0 でオフのまま保存した人も `aiDefaultApplied` で一度だけオン）。ただし勝手には入れず、使うときに
+  「lisorizon-winX を入れて使えるようにする」（`Assist.setupAll`：lisorizon-winX → モデル）を押してもらう。lisorizon-winX が無いときの Ctrl+Shift+Space は、範囲を選ばせずに案内の窓を開く。
+- モデルは利用者の案「lisorizon のおすすめの中間」から。ただし lisorizon-winX の「ちょうどいい」は画像を読めない Qwen3 のことがあり、そのおすすめは API で取れないので、
+  画像を読める Gemma 4 の中のあいだ（E4B、メモリ 15 GB 未満は E2B）を `WinX.recommendedModel` で選ぶ。
+- **0.8.0 の不具合（友だちの PC で入らなかった）**：lisorizon-winX のインストーラー（Tauri の NSIS・currentUser）の既定の入れ先は `%LOCALAPPDATA%\lisorizon-winX`（設定・モデルと同じフォルダ）なのに、
+  `%LOCALAPPDATA%\Programs\lisorizon-winX` だけを見ていたため「入れ終わりましたが、見つかりません」になった。0.8.1 でレジストリの InstallLocation（HKCU の Uninstall\lisorizon-winX）・既定の場所・Programs・running.json の順に見る（`WinX.exePath`）。
+  開発機は前に入れ先を選んだため Programs にあり、気づかなかった。生成された installer.nsi（`C:\lzwelease
+sisd\`）で確かめた：/S でもスタート メニューとデスクトップのショートカットを作る（/NS なら作らない）。
+- 入れたあと（キャンパスハブが入れたときだけ）、ショートカットが無ければ念のため作る（`WinX.ensureShortcuts`）。
+- **未確認**：0.8.1 で、まだ入っていない PC での「lisorizon-winX を入れて使えるようにする」（0.8.0 は友だちの PC で失敗）／「おすすめのモデルを入れる」／「このページから」を Moodle の小テストで／解き方モードの画面での見た目／Google フォームの実物で答えの正しさ。
 - **Mac 版（lisorizon-MLX）はまだ**。同じモード・同じ指示（`assist-prompts.js` の文）にすること。
 
 ## Mac で確認が必要な変更（Windows 上で書いたもの）

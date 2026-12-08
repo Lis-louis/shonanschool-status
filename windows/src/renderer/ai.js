@@ -37,9 +37,11 @@ function setup() {
   const err = t?.error ? `<div class="err small" style="color:var(--alert);margin-bottom:6px">${icon('triangle')} ${esc(t.error)}</div>` : '';
   if (!w.checked) return '';
   if (!w.installed) {
-    return box(`${err}<b>AI を使うには、lisorizon-winX が必要です。</b><br><span class="small">この PC の中で動く AI です（無料）。問題や画面は PC の外に出ません。`
-      + 'メモリ 8 GB 以上の PC で動きます。入れたあと、モデル（約 3〜5 GB）もダウンロードします。</span>',
-    b(icon('plus') + 'lisorizon-winX を入れる', 'install', 'primary') + b('自分で入れる（配布ページ）', 'releases'));
+    const r = A.recommended;
+    return box(`${err}<b>AI を使うには、lisorizon-winX のインストールをお願いします。</b><br><span class="small">lisorizon-winX は、この PC の中で動く無料の AI です。問題や画面は PC の外に出ません。`
+      + `下のボタンで、lisorizon-winX（約 15 MB）と、この PC に合うモデル ${esc(r.title)}（約 ${r.gb} GB・画像も読めます）を続けて入れます。`
+      + 'メモリ 8 GB 以上の PC で動きます。管理者の権限は要りません。</span>',
+    b(icon('plus') + 'lisorizon-winX を入れて使えるようにする', 'setupAll', 'primary') + b('自分で入れる（配布ページ）', 'releases'));
   }
   if (!w.running) {
     return box(`${err}lisorizon-winX が止まっています（聞くと自動で起こします）。`, b(icon('refresh') + '起こす', 'start', 'primary') + b('lisorizon-winX を開く', 'openWinX'));
@@ -144,6 +146,7 @@ const actions = {
   pin: () => assist.act('setPinned', !A.pinned),
   reset: () => { opened.clear(); assist.act('reset'); },
   install: () => assist.act('install'),
+  setupAll: () => assist.act('setupAll'),
   start: () => assist.act('start'),
   pullModel: () => assist.act('pullModel'),
   openWinX: () => assist.act('openWinX'),

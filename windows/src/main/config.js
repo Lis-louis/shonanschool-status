@@ -39,8 +39,8 @@ const DEFAULT_PREFS = Object.freeze({
   apiEnabled: false, // 外のアプリ向けの API（既定はオフ。鍵が必須）
   apiLAN: false, // API を同じ Wi-Fi の中（家の中の住所）からも使えるようにする。オフならこの PC だけ
   apiPort: 47321,
-  // AI に聞く（lisorizon-winX。既定はオフ）
-  aiEnabled: false,
+  // AI に聞く（lisorizon-winX）。既定はオン（使うときに lisorizon-winX を入れてもらう。入れるまでは何も取ってこない）
+  aiEnabled: true,
   aiMode: 'answer', // answer（答えだけ）・explain（解き方）
   aiThink: true, // 答える前に考える（正しくなりやすいが、時間がかかる）
   aiModel: '', // 使うモデル（空なら自動）

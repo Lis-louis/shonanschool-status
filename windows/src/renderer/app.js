@@ -513,7 +513,7 @@ function aiCard() {
   const pr = S.prefs, ai = S.ai;
   let body = toggle('AI に聞くを使う', 'aiEnabled')
     + '<div class="small">わからない問題を、この PC の中で動く AI（lisorizon-winX）に聞けます。画面の範囲を選ぶか、アプリ内ブラウザで開いているページを読みます。'
-    + 'オンにすると、lisorizon-winX と、この PC に合う AI のモデル（画像も読める Gemma 4。約 3〜5 GB）を自動で入れます。'
+    + '使うには lisorizon-winX と AI のモデル（画像も読める Gemma 4。約 3〜5 GB）のインストールが必要です（下のボタンか「AI に聞く」の窓から入れられます）。'
     + '問題や画面は PC の外に出ません。AI はまちがえることがあります。授業や試験で AI を使ってよいかは、先生の指示に従ってください。</div>';
   if (pr.aiEnabled && ai) {
     const w = ai.winx, t = ai.task;
@@ -524,8 +524,10 @@ function aiCard() {
       st = statusMsg('loading', what);
     } else if (!w.checked) st = statusMsg('loading', 'lisorizon-winX を探しています…');
     else if (!w.installed) {
-      st = `<div class="status notConfigured"><span class="ic">${icon('userKey')}</span><div><div class="msg">AI を使うには lisorizon-winX（この PC の中で動く無料の AI）を入れてください。メモリ 8 GB 以上の PC で動きます。</div>`
-        + `<div class="row">${btn(icon('plus') + 'lisorizon-winX を入れる', 'aiInstall', {}, 'primary')}${btn('配布ページを開く', 'openExternal', { url: ai.releases })}</div></div></div>`;
+      const r = ai.recommended;
+      st = `<div class="status notConfigured"><span class="ic">${icon('userKey')}</span><div><div class="msg">AI を使うには、lisorizon-winX（この PC の中で動く無料の AI）のインストールをお願いします。`
+        + `ボタンを押すと、lisorizon-winX（約 15 MB）と、この PC に合うモデル ${esc(r.title)}（約 ${r.gb} GB）を続けて入れます。メモリ 8 GB 以上の PC で動きます。</div>`
+        + `<div class="row">${btn(icon('plus') + 'lisorizon-winX を入れて使えるようにする', 'aiSetupAll', {}, 'primary')}${btn('配布ページを開く', 'openExternal', { url: ai.releases })}</div></div></div>`;
     } else if (!w.running) {
       st = `<div class="status info"><span class="ic">${icon('leaf')}</span><div><div class="msg">lisorizon-winX は入っていますが、止まっています（聞くときに自動で起こします）。</div>`
         + `<div class="row">${btn('今すぐ起こす', 'aiStart')}${btn('lisorizon-winX を開く', 'aiOpenWinX')}</div></div></div>`;
@@ -773,6 +775,10 @@ const actions = {
   aiAskPage: () => hub.act('aiAskPage'),
   aiInstall: async () => {
     if (await hub.act('confirm', 'lisorizon-winX（この PC の中で動く AI）を GitHub から取ってきて入れますか？（約 15 MB。自分のアカウントにだけ入り、管理者の権限は要りません）', '入れる')) hub.act('aiInstall');
+  },
+  aiSetupAll: async () => {
+    const r = S.ai?.recommended;
+    if (await hub.act('confirm', `lisorizon-winX（この PC の中で動く AI・約 15 MB）を GitHub から、モデル ${r?.title ?? ''}（約 ${r?.gb ?? '?'} GB）を Hugging Face から取ってきて入れますか？自分のアカウントにだけ入り、管理者の権限は要りません。`, '入れる')) hub.act('aiSetupAll');
   },
   aiStart: () => hub.act('aiStart'),
   aiPullModel: async () => {

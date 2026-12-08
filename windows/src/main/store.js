@@ -78,6 +78,9 @@ class AppStore {
     this.scheduled = [];
     this.refreshSecrets();
     this.mailDataRemoved = saved.mailDataRemoved === true;
+    // 0.8.1 で「AI に聞く」を既定でオンにした。0.8.0 の既定（オフ）のまま保存した人も、一度だけオンにする
+    this.aiDefaultApplied = saved.aiDefaultApplied === true;
+    if (!this.aiDefaultApplied) { this.prefs.aiEnabled = true; this.aiDefaultApplied = true; }
     this.removeMailData();
   }
 
@@ -140,7 +143,7 @@ class AppStore {
   save() {
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      fs.writeFileSync(this.file + '.tmp', JSON.stringify({ config: this.config, prefs: this.prefs, doneIDs: [...this.doneIDs], hiddenCourses: [...this.hiddenCourses], mailDataRemoved: this.mailDataRemoved, apiTokens: this.apiTokenList }, null, 2));
+      fs.writeFileSync(this.file + '.tmp', JSON.stringify({ config: this.config, prefs: this.prefs, doneIDs: [...this.doneIDs], hiddenCourses: [...this.hiddenCourses], mailDataRemoved: this.mailDataRemoved, aiDefaultApplied: this.aiDefaultApplied, apiTokens: this.apiTokenList }, null, 2));
       fs.renameSync(this.file + '.tmp', this.file);
     } catch (e) {
       this.diag('全体', `設定を保存できませんでした: ${e.message}`, false);
