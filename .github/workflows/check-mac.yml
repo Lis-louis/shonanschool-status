@@ -35,4 +35,5 @@ jobs:
           fi
           cat build.log test.log 2>/dev/null | grep -E 'error:|✘|failed' | grep -v '^warning' | sort -u | head -60 \
             | sed 's/%/%25/g' | while IFS= read -r l; do echo "::error title=Mac::$l"; done
+          grep -E "Test run with|Executed [0-9]+ tests" test.log 2>/dev/null | tail -2 | while IFS= read -r l; do echo "::notice title=Mac::$l"; done
           exit "$code"

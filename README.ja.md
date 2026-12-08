@@ -153,9 +153,9 @@ git pull
 
 使い方は [API.md](API.md) にあります。
 
-## AI に聞く（Windows 版・開発中）
+## AI に聞く
 
-わからない問題を、**この PC の中で動く AI**（[lisorizon-winX](https://github.com/Lis-louis/lisorizon-WinX)）に聞けます。Mac 版（lisorizon-MLX）はこのあと作ります。
+わからない問題を、**この PC の中で動く AI** に聞けます。Windows は [lisorizon-winX](https://github.com/Lis-louis/lisorizon-WinX)、Mac は [lisorizon-MLX](https://github.com/Lis-louis/lisorizon-MLX) を使います（下の説明は Windows 版。Mac 版のちがいは最後に）。
 
 - **既定でオン**です（いらなければ、設定 ›「AI に聞く（lisorizon-winX）」で切れます）。使うには **lisorizon-winX のインストールが必要**です。
   「AI に聞く」の窓か設定の「lisorizon-winX を入れて使えるようにする」を押すと、足りないものを続けて入れます：lisorizon-winX（GitHub の最新の版を取り、GitHub が示す SHA-256 と合うかを確かめてから入れます。管理者の権限は要りません）と、
@@ -171,6 +171,12 @@ git pull
 - 授業の名前が分かれば（ページから探すか、窓で選ぶ）、その授業に沿って答えるよう AI に伝えます。
 - 送る先は、この PC の lisorizon-winX（127.0.0.1）だけです。問題や画面は PC の外に出ません。やりとりはファイルに保存せず、アプリを終了すると消えます。
 - AI はまちがえることがあります。**授業や試験で AI を使ってよいかは、先生の指示に従ってください。**
+
+**Mac 版**（lisorizon-MLX）：モード・指示・3 つのモデル（MLX の Gemma 4 E2B・E4B・12B）・メモリでの選び方は Windows 版と同じです。ちがうところ：
+
+- lisorizon-MLX は **Apple シリコン（M1 など）・macOS 15 以上**の Mac で動きます。「lisorizon-MLX を入れて使えるようにする」は、GitHub の最新の ZIP を取り、SHA-256 を確かめてから「アプリケーション」に入れます（Launchpad からも開けます）。
+- 近道は **⌃⇧Space（control＋shift＋スペース）**。範囲は macOS の「範囲を選んで撮る」で選びます。初めて使うときは「システム設定 → プライバシーとセキュリティ → 画面とシステムオーディオの収録」でキャンパスハブをオンにして、開き直してください。
+- 窓は、サイドバーの「AI に聞く」・ブラウザの右上の ✨・設定から開けます。
 
 ## 安全とプライバシー
 

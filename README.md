@@ -154,9 +154,9 @@ Other apps can read what CampusHub has loaded — the timetable with period time
 
 See [API.md](API.md) (Japanese) for the endpoints: `GET /v1/status`, `/v1/timetable`, `/v1/deadlines`, `/v1/changes`, `/v1/notices`, and `POST /v1/refresh`.
 
-## Ask AI (Windows, in development)
+## Ask AI
 
-Ask a local AI — [lisorizon-winX](https://github.com/Lis-louis/lisorizon-WinX), running on your own PC — about a question you are stuck on. The Mac version (lisorizon-MLX) comes next.
+Ask a local AI running on your own computer about a question you are stuck on: [lisorizon-winX](https://github.com/Lis-louis/lisorizon-WinX) on Windows, [lisorizon-MLX](https://github.com/Lis-louis/lisorizon-MLX) on Mac (Apple silicon, macOS 15+). The Mac version works the same way (same modes, prompts and three Gemma 4 models chosen by memory); its shortcut is ⌃⇧Space, region selection uses macOS's own screenshot selection (needs the Screen Recording permission), and setup installs lisorizon-MLX into Applications.
 
 - **On by default** (turn it off in Settings → "AI に聞く（lisorizon-winX）"). It needs lisorizon-winX: one button in the AI window or Settings installs what is missing: lisorizon-winX (latest GitHub release, checked against the SHA-256 GitHub publishes; no admin rights) and the answer models: of three image-capable Gemma 4 models (E2B light, E4B medium, 12B smart), only those this PC's memory can run.
 - Each question uses the smartest installed model that fits the memory free at that moment; if lisorizon-winX turns it away or unloads it for lack of memory, it asks again with the next smaller one.

@@ -69,7 +69,7 @@
 - Mac 版の締切の通知が、「完了」にしたやることも通知していた（Windows 版は出さない）。`doneIDs` を除き、「完了」の切り替えで予定を入れ直す。
 - **未確認**：画面での確認（カレンダーで来月を開いて ⌘R → 予定が残ること／Mac で「完了」にした締切の通知が来ないこと）。
 
-## AI に聞く（Windows 版・2026-12-08。Mac 版はまだ）
+## AI に聞く（Windows 版・2026-12-08／Mac 版・2026-12-08）
 
 - 依頼：課題でわからない問題を AI に聞く支援ツール。使う AI は lisorizon-winX（Windows）／lisorizon-MLX（Mac）だけ（この PC の中だけ。外の AI は使わない、と利用者が決めた）。Windows から作り、Mac はそのあと。
 - 決めたこと（利用者に確かめた）：設定でオン・オフ（既定はオフ）／モードは「答えだけ」と「解き方」（ヒントで導いて最後に答え）の 2 つ／
@@ -98,7 +98,15 @@ elease
 sisd\`）で確かめた：/S でもスタート メニューとデスクトップのショートカットを作る（/NS なら作らない）。
 - 入れたあと（キャンパスハブが入れたときだけ）、ショートカットが無ければ念のため作る（`WinX.ensureShortcuts`）。
 - **未確認**：0.8.1 で、まだ入っていない PC での「lisorizon-winX を入れて使えるようにする」（0.8.0 は友だちの PC で失敗）／「おすすめのモデルを入れる」／「このページから」を Moodle の小テストで／解き方モードの画面での見た目／Google フォームの実物で答えの正しさ。
-- **Mac 版（lisorizon-MLX）はまだ**。同じモード・同じ指示（`assist-prompts.js` の文）にすること。
+- **Mac 版（lisorizon-MLX・0.9.0）**：Windows 版と同じモード・同じ指示・同じ 3 段とメモリの選び方。**指示の文を変えるときは両方**（`assist-prompts.js` ⇔ `Services/AssistPrompts.swift`。文が同じことは node で確かめた）。
+  - 作り：`Services/LocalAI.swift`（winx.js にあたる：`tiers`・`tiersFor`・`modelOrder`・`isMemoryError`・`modelsOnDisk`・`start`・`pull`・`chat`・`install`）、`Services/AssistPrompts.swift`（指示と `AnswerFormat`＝【答え】を折りたたむ）、
+    `Store/Assist.swift`（assist.js にあたる。窓は NSWindow＋NSHostingView、近道は Carbon の `RegisterEventHotKey` で ⌃⇧Space）、`Views/AssistView.swift`（窓・`AISetupBox`・設定の `AISettingsCard`）。試験は `Tests/CampusHubTests/AssistTests.swift`。
+  - lisorizon-MLX：bundle ID `com.lisorizon.mlx`。起こすのは lisorizon の CLI と同じ（動いていれば分散通知 `com.lisorizon.mlx.serve`、止まっていれば `open -g -j -b com.lisorizon.mlx --args -serve YES -hidden YES`）。
+    入れるのは GitHub の最新の `lisorizon-MLX-<版>.zip`（`digest` の SHA-256 を確かめる）→ ditto で開く → `/Applications`（書けなければ `~/Applications`）→ lsregister。Apple シリコン・macOS 15 以上だけ（`unsupportedReason`）。
+  - モデルの ID はフォルダ名（`gemma-4-e2b-it-4bit`・`gemma-4-e4b-it-4bit`・`gemma-4-12B-it-4bit`、取るのは `mlx-community/…`）。need（3.7／5.7／11.6 GB）は**推定**（MLX の README に表が無いため、重さ＋会話の分）。空きメモリは vm_statistics の free＋inactive＋purgeable＋speculative。
+  - 画面から：macOS の `screencapture -i`（範囲を選ぶ）で撮る。画面収録の許可が無ければ `CGRequestScreenCaptureAccess` を出して、許可の場所を案内する。このページから：`callAsyncJavaScript` で Windows 版と同じ `pageScript`、文が 200 字未満なら `takeSnapshot`。
+  - Swift の toolchain がこの Windows の PC に無いため、`.github/workflows/check-mac.yml`（Swift を変えた push で `swift build`・`swift test`、エラーは注釈に出す）で確かめた（a53128c で合格）。
+  - **未確認（Mac の実機）**：画面すべて（設定のカード・窓・サイドバーの「AI に聞く」・ブラウザの ✨）／lisorizon-MLX を入れる・起こす・モデルを取る／⌃⇧Space と画面収録の許可の流れ／答えのストリームと「答えを見る」／メモリが足りないときの聞き直し。
 
 ## Mac で確認が必要な変更（Windows 上で書いたもの）
 
