@@ -7,6 +7,7 @@ const { app, BrowserWindow, Menu, ipcMain, shell, clipboard, dialog, nativeTheme
 const { AppStore } = require('./store');
 const { BrowserController } = require('./browser');
 const { Updater } = require('./updater');
+const { Assist } = require('./assist');
 const { appSession } = require('./web');
 const { SafeURL, Urls } = require('./config');
 
@@ -34,6 +35,8 @@ let store = null;
 let updater = null;
 /** 画面上でブラウザを表示する場所（renderer が知らせる） */
 let browserPlacement = null;
+/** 最後に表示したアプリ内ブラウザ（「AI に聞く」の「このページから」で読む） */
+let lastBrowserService = null;
 
 function sectionFromArgs(argv) {
   const i = argv.indexOf('--section');
@@ -211,6 +214,7 @@ function registerIPC() {
     },
     browserPlace: (service, bounds) => {
       browserPlacement = service && bounds ? { service, bounds } : null;
+      if (browserPlacement && store.browsers[service]) lastBrowserService = service;
       placeBrowsers();
     },
     browserNav: (service, cmd) => {
@@ -243,6 +247,15 @@ function registerIPC() {
       );
       Menu.buildFromTemplate(items).popup({ window: win, x: Math.round(x), y: Math.round(y) });
     },
+    // AI に聞く（main/assist.js）
+    aiOpen: () => { store.assist.open(); },
+    aiAskPage: () => store.assist.askPage(),
+    aiAskScreen: () => store.assist.askScreen(),
+    aiInstall: () => store.assist.install(),
+    aiStart: () => store.assist.start(),
+    aiPullModel: () => store.assist.pullModel(),
+    aiOpenWinX: () => store.assist.openWinX(),
+    aiRefresh: () => store.assist.refresh(),
     confirm: async (message, ok) => {
       const r = await dialog.showMessageBox(win, { type: 'question', message: String(message), buttons: [String(ok || 'OK'), 'キャンセル'], defaultId: 1, cancelId: 1 });
       return r.response === 0;
@@ -260,6 +273,10 @@ function registerIPC() {
 function start() {
   store = new AppStore();
   updater = new Updater(store);
+  store.assist = new Assist(store, {
+    mainWindow: () => win,
+    currentBrowser: () => store.browsers[browserPlacement?.service ?? lastBrowserService] ?? null,
+  });
   setupDownloads();
   buildMenu();
   registerIPC();
@@ -269,10 +286,12 @@ function start() {
   });
   store.refresh();
   store.applyApi();
+  store.assist.apply();
   updater.start();
 }
 
 app.on('window-all-closed', () => app.quit());
+app.on('will-quit', () => store?.assist?.dispose());
 
 // ほかのウィンドウ（裏の読み取り用など）を勝手に開かせない
 app.on('web-contents-created', (_e, wc) => {

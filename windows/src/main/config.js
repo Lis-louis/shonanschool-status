@@ -39,6 +39,12 @@ const DEFAULT_PREFS = Object.freeze({
   apiEnabled: false, // 外のアプリ向けの API（既定はオフ。鍵が必須）
   apiLAN: false, // API を同じ Wi-Fi の中（家の中の住所）からも使えるようにする。オフならこの PC だけ
   apiPort: 47321,
+  // AI に聞く（lisorizon-winX。既定はオフ）
+  aiEnabled: false,
+  aiMode: 'answer', // answer（答えだけ）・explain（解き方）
+  aiThink: true, // 答える前に考える（正しくなりやすいが、時間がかかる）
+  aiModel: '', // 使うモデル（空なら自動）
+  aiPinned: true, // AI の窓を、ほかの窓の上に出す
   // 時限の時刻。時間割の見出しに時刻が無いときに API で使う（Mac 版 AppPreferences.defaultPeriodTimes と同じ）
   periodTimes: { 1: '09:00-10:30', 2: '10:40-12:10', 3: '13:00-14:30', 4: '14:40-16:10', 5: '16:20-17:50', 6: '18:00-19:30', 7: '' },
 });

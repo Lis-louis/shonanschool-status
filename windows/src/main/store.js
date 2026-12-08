@@ -127,6 +127,8 @@ class AppStore {
       // 鍵はハッシュを渡さず、名前と日付だけ
       api: { tokens: this.apiTokenList.map(({ id, name, created, lastUsed }) => ({ id, name, created, lastUsed: lastUsed ?? null })),
         running: this.apiServer?.running ?? null, error: this.apiServer?.lastError ?? null },
+      // AI に聞く（main/assist.js）
+      ai: this.assist?.snapshot() ?? null,
     };
   }
 
@@ -179,6 +181,7 @@ class AppStore {
     if (key === 'useSampleData' || key === 'deadlineWindowDays') this.refresh();
     if (key === 'notificationsEnabled' || key === 'notifyHoursBefore') this.updateNotifications();
     if (key === 'apiEnabled' || key === 'apiLAN' || key === 'apiPort') this.applyApi();
+    if (key === 'aiEnabled') this.assist?.apply();
   }
 
   // MARK: - 外のアプリ向けの API（api.js）

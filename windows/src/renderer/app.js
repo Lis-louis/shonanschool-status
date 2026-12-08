@@ -496,6 +496,7 @@ function settingsView() {
       + `<div class="row"><span style="flex:1">通知のタイミング</span>${sel('notifyHoursBefore', [[1, '1時間前'], [3, '3時間前'], [12, '12時間前'], [24, '24時間前'], [48, '48時間前']])}</div>`
       + `<div class="small">通知はキャンパスハブを起動している間だけ届きます（Windowsの通知センターに出ます）。</div><div class="row">${btn('通知を試す', 'testNotification')}</div>`,
   });
+  html += aiCard();
   html += apiCard();
   html += card({ title: 'その他', ic: 'masks', body: toggle('起動の演出を出す', 'showIntro') + toggle('サンプルデータで表示を確認する', 'useSampleData') });
   html += card({
@@ -505,6 +506,48 @@ function settingsView() {
   });
   html += diagnosticsCard();
   return html;
+}
+
+/** AI に聞く（main/assist.js・lisorizon-winX） */
+function aiCard() {
+  const pr = S.prefs, ai = S.ai;
+  let body = toggle('AI に聞くを使う', 'aiEnabled')
+    + '<div class="small">わからない問題を、この PC の中で動く AI（lisorizon-winX）に聞けます。画面の範囲を選ぶか、アプリ内ブラウザで開いているページを読みます。'
+    + 'オンにすると、lisorizon-winX と、この PC に合う AI のモデル（画像も読める Gemma 4。約 3〜5 GB）を自動で入れます。'
+    + '問題や画面は PC の外に出ません。AI はまちがえることがあります。授業や試験で AI を使ってよいかは、先生の指示に従ってください。</div>';
+  if (pr.aiEnabled && ai) {
+    const w = ai.winx, t = ai.task;
+    let st;
+    if (t && !t.error) {
+      const what = t.kind === 'install' ? (t.phase === 'install' ? 'lisorizon-winX を入れています…' : `lisorizon-winX をダウンロードしています…（${t.percent ?? 0}%）`)
+        : t.kind === 'pull' ? `モデル ${t.model ?? ''} をダウンロードしています…（${t.percent ?? 0}%）` : 'lisorizon-winX を起こしています…';
+      st = statusMsg('loading', what);
+    } else if (!w.checked) st = statusMsg('loading', 'lisorizon-winX を探しています…');
+    else if (!w.installed) {
+      st = `<div class="status notConfigured"><span class="ic">${icon('userKey')}</span><div><div class="msg">AI を使うには lisorizon-winX（この PC の中で動く無料の AI）を入れてください。メモリ 8 GB 以上の PC で動きます。</div>`
+        + `<div class="row">${btn(icon('plus') + 'lisorizon-winX を入れる', 'aiInstall', {}, 'primary')}${btn('配布ページを開く', 'openExternal', { url: ai.releases })}</div></div></div>`;
+    } else if (!w.running) {
+      st = `<div class="status info"><span class="ic">${icon('leaf')}</span><div><div class="msg">lisorizon-winX は入っていますが、止まっています（聞くときに自動で起こします）。</div>`
+        + `<div class="row">${btn('今すぐ起こす', 'aiStart')}${btn('lisorizon-winX を開く', 'aiOpenWinX')}</div></div></div>`;
+    } else if (!w.models.length) {
+      const r = ai.recommended;
+      st = `<div class="status notConfigured"><span class="ic">${icon('userKey')}</span><div><div class="msg">lisorizon-winX ${esc(w.version ?? '')} が動いていますが、モデル（AI の本体）がありません。おすすめは ${esc(r.title)}（約 ${r.gb} GB・画像も読めます）です。</div>`
+        + `<div class="row">${btn(icon('plus') + `${esc(r.title)} を入れる`, 'aiPullModel', {}, 'primary')}${btn('lisorizon-winX で選ぶ', 'aiOpenWinX')}</div></div></div>`;
+    } else {
+      st = `<div class="small">${icon('checkCircle')} lisorizon-winX ${esc(w.version ?? '')} が動いています（モデル ${w.models.length} 個）。</div>`;
+    }
+    if (t?.error) st += statusMsg('error', t.error);
+    const sel = (key, opts) => `<select class="input" style="width:auto" data-pref-str="${key}">${opts.map(([v, l]) => `<option value="${esc(v)}" ${pr[key] === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+    const models = w.models.length > 1
+      ? `<div class="row"><span style="flex:1">使うモデル</span>${sel('aiModel', [['', '自動'], ...w.models.map(m => [m.id, m.id])])}</div>` : '';
+    body += '<hr>' + st
+      + `<div class="row"><span style="flex:1">はじめのモード</span>${sel('aiMode', [['answer', '答えだけ'], ['explain', '解き方（答えは隠す）']])}</div>`
+      + models + toggle('よく考えてから答える（正しくなりやすいが、時間がかかる）', 'aiThink')
+      + `<div class="small">${esc(ai.shortcut)} を押すと、どの画面からでも範囲を選んで聞けます。`
+      + (ai.shortcutOK === false ? '<b style="color:var(--alert)">（ほかのアプリがこのキーを使っているため、登録できませんでした）</b>' : '') + '</div>'
+      + `<div class="row">${btn(icon('sparkles') + 'AI に聞くを開く', 'aiOpen', {}, 'primary')}</div>`;
+  }
+  return card({ title: 'AI に聞く（lisorizon-winX）', ic: 'sparkles', body });
 }
 
 /** 外のアプリ向けの API（main/api.js）。鍵は作ったときに一度だけ見せる */
@@ -556,6 +599,7 @@ function browserPane(service) {
     + `<button data-act="bnav" data-cmd="home" title="トップへ">${icon('home')}</button>`
     + `<div class="where"><b>${esc(b.title || label(service))}</b><small>${esc(b.host ?? '')}</small></div>`
     + `${b.isLoading ? '<span class="spin"></span>' : ''}`
+    + (S.prefs.aiEnabled ? `<button data-act="aiAskPage" title="このページの問題を AI に聞く">${icon('sparkles')}</button>` : '')
     + `<button data-act="bnav" data-cmd="fill" title="保存したID・パスワードでログイン">${icon('key')}</button>`
     + `<button data-act="bmenu" title="その他">${icon('more')}</button></div>`
     + (b.message ? `<div class="bmsg">${icon('sparkles')}<span>${esc(b.message)}</span><button data-act="bnav" data-cmd="dismiss">${icon('x')}</button></div>` : '')
@@ -576,7 +620,9 @@ function sidebar() {
     + '<div class="nav">' + SECTIONS.map(([s, t, ic]) => {
       const n = badge(s);
       return `<button class="${V.selection === s ? 'on' : ''}" data-act="go" data-s="${s}" title="${t}">${icon(ic)}<span class="label">${t}</span>${n ? `<span class="badge">${n}</span>` : ''}</button>`;
-    }).join('') + '</div>';
+    }).join('')
+    + (S.prefs.aiEnabled ? `<button data-act="aiOpen" title="AI に聞く（${esc(S.ai?.shortcut ?? '')}）">${icon('sparkles')}<span class="label">AI に聞く</span></button>` : '')
+    + '</div>';
 }
 
 function modeSwitch(mode) {
@@ -723,6 +769,17 @@ const actions = {
     if (await hub.act('confirm', `「${d.name}」の鍵を取り消しますか？このアプリはもう読めなくなります。`, '取り消す')) hub.act('revokeApiToken', d.id);
   },
   bnav: d => hub.act('browserNav', currentService(), d.cmd),
+  aiOpen: () => hub.act('aiOpen'),
+  aiAskPage: () => hub.act('aiAskPage'),
+  aiInstall: async () => {
+    if (await hub.act('confirm', 'lisorizon-winX（この PC の中で動く AI）を GitHub から取ってきて入れますか？（約 15 MB。自分のアカウントにだけ入り、管理者の権限は要りません）', '入れる')) hub.act('aiInstall');
+  },
+  aiStart: () => hub.act('aiStart'),
+  aiPullModel: async () => {
+    const r = S.ai?.recommended;
+    if (await hub.act('confirm', `モデル ${r?.title ?? ''}（約 ${r?.gb ?? '?'} GB）を Hugging Face からダウンロードしますか？lisorizon-winX が取ってきます。`, 'ダウンロードする')) hub.act('aiPullModel');
+  },
+  aiOpenWinX: () => hub.act('aiOpenWinX'),
   bmenu: (_d, el) => { const r = el.getBoundingClientRect(); hub.act('browserMenu', currentService(), r.left, r.bottom); },
 };
 
@@ -758,6 +815,7 @@ document.addEventListener('change', e => {
   const el = e.target;
   if (el.dataset.pref) hub.act('setPref', el.dataset.pref, el.checked);
   if (el.dataset.prefNum) hub.act('setPref', el.dataset.prefNum, Number(el.value));
+  if (el.dataset.prefStr) hub.act('setPref', el.dataset.prefStr, String(el.value));
   if (el.dataset.period) hub.act('setPeriodTime', el.dataset.period, el.value);
   if (el.dataset.view) { V[el.dataset.view] = el.checked; render(); }
   if (el.dataset.showdone) { V.showDone = el.checked; render(); }

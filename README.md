@@ -154,6 +154,16 @@ Other apps can read what CampusHub has loaded — the timetable with period time
 
 See [API.md](API.md) (Japanese) for the endpoints: `GET /v1/status`, `/v1/timetable`, `/v1/deadlines`, `/v1/changes`, `/v1/notices`, and `POST /v1/refresh`.
 
+## Ask AI (Windows, in development)
+
+Ask a local AI — [lisorizon-winX](https://github.com/Lis-louis/lisorizon-WinX), running on your own PC — about a question you are stuck on. The Mac version (lisorizon-MLX) comes next.
+
+- **Off by default.** Turn it on in Settings → "AI に聞く（lisorizon-winX）".
+- Turning it on installs what is missing automatically: lisorizon-winX (latest GitHub release, checked against the SHA-256 GitHub publishes; no admin rights) and a model that can read images — the "balanced" pick among Gemma 4 models (E4B with 15 GB+ of memory, otherwise E2B).
+- **From the screen**: drag around a question in any app (e.g. a Google Form in Chrome). **Ctrl+Shift+Space** starts this from anywhere. **From this page**: reads the text of the page open in CampusHub's in-app browser (or just the selected part).
+- Two modes: **Answer only**, and **How to solve** (key point → hint → steps → answer, with the answer hidden until clicked).
+- Everything goes only to lisorizon-winX on 127.0.0.1; nothing leaves the PC, and the conversation is not saved. AI can be wrong — follow your instructor's rules on using AI.
+
 ## Safety and privacy
 
 - Your ID and password are stored only in the OS's secure storage, never in code, settings files, or logs.

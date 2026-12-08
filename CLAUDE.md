@@ -69,6 +69,24 @@
 - Mac 版の締切の通知が、「完了」にしたやることも通知していた（Windows 版は出さない）。`doneIDs` を除き、「完了」の切り替えで予定を入れ直す。
 - **未確認**：画面での確認（カレンダーで来月を開いて ⌘R → 予定が残ること／Mac で「完了」にした締切の通知が来ないこと）。
 
+## AI に聞く（Windows 版・2026-12-08。Mac 版はまだ）
+
+- 依頼：課題でわからない問題を AI に聞く支援ツール。使う AI は lisorizon-winX（Windows）／lisorizon-MLX（Mac）だけ（この PC の中だけ。外の AI は使わない、と利用者が決めた）。Windows から作り、Mac はそのあと。
+- 決めたこと（利用者に確かめた）：設定でオン・オフ（既定はオフ）／モードは「答えだけ」と「解き方」（ヒントで導いて最後に答え）の 2 つ／
+  Moodle の情報ではなく画面を渡す（Gemini の画面検索のように）／ほかの学生にも配るので、lisorizon のインストールを頼み、キャンパスハブからも入れられるように／授業に沿った説明は、できれば。
+- 作り：`windows/src/main/assist.js`（窓・画面の範囲選び・やりとり）、`winx.js`（lisorizon-winX を探す・起こす `--serve --hidden`・入れる・モデルを取る・ストリーム）、
+  `assist-prompts.js`（モードごとの指示・メッセージの組み立て・コース名の推定）、`renderer/ai.html`・`ai.js`・`ai.css`・`aimd.js`（答えの表示。解き方では「【答え】」の行を折りたたむ）、
+  `renderer/capture.html`・`capture.js`（範囲を選ぶ全画面の窓）、`preload-ai.js`。試験は `windows/test/assist.test.js`。
+- 画面から：`desktopCapturer` でカーソルのある画面を撮り、全画面の窓でドラッグ → 切り抜いて長い辺 1600px までの JPEG を `image_url` で送る。Ctrl+Shift+Space（`globalShortcut`）でどこからでも。
+  このページから：アプリ内ブラウザ（表示中か最後に表示したもの）の `#region-main` の innerText（選んだ部分があればそれだけ、選んだ選択肢に［選択中］の印）。文が 200 字未満なら見えている部分を画像で送る。
+- Google フォームは大学のドメインではないので、アプリ内ブラウザでは開かず既定のブラウザで開く（今まで通り）。そのため Google フォームは「画面から」で聞く。
+- lisorizon-winX：API は既定でオフだが `--serve` で起こせば始まる。鍵なし（`require_key` が既定のオフ）でモデルの取得（`/api/v1/models/pull`）もできる。鍵が要る設定だと断られるので、そのときは lisorizon-winX の画面で入れるよう案内する。
+- 2026-12-08 に実機（Windows・lisorizon-winX 0.1.3・gemma-4-E2B）で確認：止まっている lisorizon-winX を自動で起こして答える／画面の範囲を選んで聞く（画像つき）。
+- オンにしたら自動で入れる（`Assist.autoSetup`、起動ごとに 1 回）：lisorizon-winX → モデル。モデルは利用者の案「lisorizon のおすすめの中間を自動で入れる」から。
+  ただし lisorizon-winX の「ちょうどいい」は画像を読めない Qwen3 のことがあり、そのおすすめは API で取れないので、画像を読める Gemma 4 の中のあいだ（E4B、メモリ 15 GB 未満は E2B）を `WinX.recommendedModel` で選ぶ。
+- **未確認**：「lisorizon-winX を入れる」（まだ入っていない PC でのインストール）／「おすすめのモデルを入れる」／「このページから」を Moodle の小テストで／解き方モードの画面での見た目／Google フォームの実物で答えの正しさ。
+- **Mac 版（lisorizon-MLX）はまだ**。同じモード・同じ指示（`assist-prompts.js` の文）にすること。
+
 ## Mac で確認が必要な変更（Windows 上で書いたもの）
 
 以下の Swift の変更は Windows 上で書いたもの。2026-11-24 に Mac で `swift build`・`swift test`（38件）・`scripts/build-app.sh` が通り、

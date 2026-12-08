@@ -1,0 +1,193 @@
+'use strict';
+/* global assist, icon, AIMD */
+// 「AI に聞く」の窓。状態はメインプロセス（main/assist.js）から受け取り、操作は assist.act() で送る。
+
+let A = null;
+const opened = new Map(); // やりとりの番号 → 開いた答えの番号（描き直しても開いたまま）
+const esc = AIMD.esc;
+const $ = id => document.getElementById(id);
+
+const MODE_LABEL = { answer: '答えだけ', explain: '解き方' };
+
+function header() {
+  const seg = ['answer', 'explain'].map(m => `<button class="${A.mode === m ? 'on' : ''}" data-act="mode" data-m="${m}" title="${m === 'answer'
+    ? '答えだけを短く出します' : 'ポイント → ヒント → 解き方 → 答え の順に出します（答えは押すまで隠れています）'}">${MODE_LABEL[m]}</button>`).join('');
+  return `<span class="ttl">${icon('sparkles')}AI に聞く</span><span class="sp"></span><div class="seg">${seg}</div>`
+    + `<button class="iconbtn${A.pinned ? ' on' : ''}" data-act="pin" title="${A.pinned ? 'ほかの窓の上に出すのをやめる' : 'いつもほかの窓の上に出す'}">${icon('tack')}</button>`
+    + `<button class="iconbtn" data-act="reset" title="新しい質問（これまでのやりとりを消す）">${icon('plus')}</button>`;
+}
+
+function progress(t) {
+  const pct = Number(t.percent) || 0;
+  return `<div class="progress"><i style="width:${t.phase === 'download' ? pct : 100}%"></i></div>`;
+}
+
+/** lisorizon-winX の準備（入っていない・止まっている・モデルが無い） */
+function setup() {
+  const w = A.winx, t = A.task;
+  const box = (msg, buttons = '', extra = '') => `<section class="card"><div class="msg">${msg}</div>${extra}${buttons ? `<div class="row">${buttons}</div>` : ''}</section>`;
+  const b = (text, act, kind = 'soft') => `<button class="btn ${kind}" data-act="${act}">${text}</button>`;
+  if (t && !t.error) {
+    const what = t.kind === 'install'
+      ? (t.phase === 'install' ? 'lisorizon-winX を入れています…' : `lisorizon-winX をダウンロードしています…（${t.percent ?? 0}%）`)
+      : t.kind === 'pull' ? `モデル ${esc(t.model ?? '')} をダウンロードしています…（${t.percent ?? 0}%）。数分かかります`
+        : 'lisorizon-winX を起こしています…';
+    return box(`<span class="spin"></span> ${what}`, '', progress(t));
+  }
+  const err = t?.error ? `<div class="err small" style="color:var(--alert);margin-bottom:6px">${icon('triangle')} ${esc(t.error)}</div>` : '';
+  if (!w.checked) return '';
+  if (!w.installed) {
+    return box(`${err}<b>AI を使うには、lisorizon-winX が必要です。</b><br><span class="small">この PC の中で動く AI です（無料）。問題や画面は PC の外に出ません。`
+      + 'メモリ 8 GB 以上の PC で動きます。入れたあと、モデル（約 3〜5 GB）もダウンロードします。</span>',
+    b(icon('plus') + 'lisorizon-winX を入れる', 'install', 'primary') + b('自分で入れる（配布ページ）', 'releases'));
+  }
+  if (!w.running) {
+    return box(`${err}lisorizon-winX が止まっています（聞くと自動で起こします）。`, b(icon('refresh') + '起こす', 'start', 'primary') + b('lisorizon-winX を開く', 'openWinX'));
+  }
+  if (!w.models.length) {
+    const r = A.recommended;
+    return box(`${err}<b>lisorizon-winX にモデル（AI の本体）がありません。</b><br><span class="small">この PC に合うおすすめは ${esc(r.title)}（約 ${r.gb} GB・画像も読めます）です。</span>`,
+      b(icon('plus') + `${esc(r.title)} を入れる`, 'pullModel', 'primary') + b('lisorizon-winX で選ぶ', 'openWinX'));
+  }
+  if (t?.error) return box(err, b('閉じる', 'clearTaskNote'));
+  if (A.winx.protection === 'paused') return box(`${icon('clock')} PC を守るため、lisorizon-winX が一時停止しています。しばらくすると動きます。`);
+  return '';
+}
+
+function emptyView() {
+  return `<div class="empty"><b>わからない問題を、この PC の中の AI に聞けます。</b><br>`
+    + `${icon('scan')} <b>画面から</b>：問題をドラッグで囲むと、読み取って答えます。Chrome の Google フォームなど、どのアプリでも使えます（<b>${esc(A.shortcut)}</b> でどこからでも）。<br>`
+    + `${icon('textbook')} <b>このページから</b>：キャンパスハブのブラウザで開いている Moodle のページ（小テスト・課題の説明など）の文を読みます。一部を選んでから押すと、そこだけを読みます。<br>`
+    + `<div class="tip"><b>答えだけ</b>：答えを短く出します。<br><b>解き方</b>：ポイント・ヒント・解き方を出し、答えは「答えを見る」を押すまで隠します。</div>`
+    + `<div class="tip">AI はまちがえることがあります。答えは自分で確かめてください。授業や試験で AI を使ってよいかは、先生の指示に従ってください。</div></div>`;
+}
+
+function userView(h) {
+  const parts = [];
+  if (h.thumb) parts.push(`<img src="${esc(h.thumb)}" alt="選んだ画面">`);
+  if (h.page) parts.push(`<div class="src">${icon('textbook')}${h.page.selected ? '選んだ部分' : 'ページ'}「${esc(h.page.title || h.page.host)}」の文（${h.page.chars.toLocaleString()} 字）</div>`);
+  if (h.text) parts.push(`<div class="txt">${esc(h.text)}</div>`);
+  if (h.course) parts.push(`<div class="src">${icon('book')}${esc(h.course)}</div>`);
+  return `<div class="msg-user">${parts.join('')}</div>`;
+}
+
+function aiView(h, i) {
+  const meta = `<div class="meta">${icon('sparkles')}<span>${MODE_LABEL[h.mode] ?? ''}</span><span class="sp"></span>`
+    + (h.done && h.content ? `<button class="iconbtn" data-act="copy" data-i="${i}" title="答えをコピー">${icon('copy')}</button>` : '') + '</div>';
+  let body = '';
+  if (h.content) {
+    body = AIMD.render(h.content, { hideAnswers: h.mode === 'explain', open: opened.get(i) ?? new Set(), streaming: !h.done });
+    if (!h.done) body += '<span class="cursor"></span>';
+  } else if (!h.done) {
+    body = `<div class="thinking"><span class="spin"></span>${h.reasoning ? `考えています…（${h.reasoning.toLocaleString()} 字）` : '読んでいます…（はじめは AI の読み込みに少しかかります）'}</div>`;
+  }
+  if (h.error) body += `<div class="err">${icon('triangle')}<span>${esc(h.error)}</span></div>`;
+  return `<div class="msg-ai" data-i="${i}">${meta}${body}</div>`;
+}
+
+function renderMsgs() {
+  const box = $('msgs');
+  const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  box.innerHTML = A.history.length ? A.history.map((h, i) => (h.role === 'user' ? userView(h) : aiView(h, i))).join('') : emptyView();
+  if (nearBottom) box.scrollTop = box.scrollHeight;
+}
+
+function renderComposer() {
+  const canAsk = A.enabled && !A.busy && A.winx.installed && !(A.task && !A.task.error);
+  $('screen').innerHTML = icon('scan') + '画面から';
+  $('page').innerHTML = icon('textbook') + 'このページから';
+  $('send').innerHTML = icon('send') + '送る';
+  $('stop').innerHTML = icon('stop') + '止める';
+  $('screen').disabled = $('page').disabled = !canAsk;
+  $('send').disabled = !canAsk;
+  // .btn の display が hidden 属性より強いので、style で出し入れする
+  $('stop').style.display = A.busy ? '' : 'none';
+  $('send').style.display = A.busy ? 'none' : '';
+
+  const sel = $('course');
+  const opts = [['', '自動（ページから探す）'], ['-', '指定しない'], ...A.courses.map(c => [c.fullName, c.fullName])];
+  const key = JSON.stringify(opts) + A.course;
+  if (sel.dataset.key !== key) {
+    sel.innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}" ${A.course === v ? 'selected' : ''}>${esc(l)}</option>`).join('');
+    sel.dataset.key = key;
+  }
+
+  const models = A.winx.models;
+  const modelSel = models.length > 1
+    ? `<select class="input" data-act-change="model" title="使うモデル">${models.map(m => `<option value="${esc(m.id)}" ${m.id === A.model ? 'selected' : ''}>${esc(m.id)}</option>`).join('')}</select>`
+    : `<span>${esc(A.model ?? (A.winx.running ? 'モデルなし' : 'lisorizon-winX は止まっています'))}</span>`;
+  $('foot').innerHTML = `<span class="tiny">モデル</span>${modelSel}`
+    + `<label class="switch small" title="答える前に考えます。正しくなりやすいかわりに、時間がかかります"><input type="checkbox" data-act-change="think" ${A.think ? 'checked' : ''}><span>よく考えてから答える</span></label>`
+    + `<span style="flex:1"></span><button class="iconbtn" data-act="settings" title="キャンパスハブの設定">${icon('sliders')}</button>`;
+}
+
+function render() {
+  if (!A) return;
+  if (!A.enabled) {
+    $('head').innerHTML = `<span class="ttl">${icon('sparkles')}AI に聞く</span>`;
+    $('setup').innerHTML = '<section class="card"><div class="msg">「AI に聞く」は切ってあります。キャンパスハブの設定でオンにしてください。</div></section>';
+    return;
+  }
+  $('head').innerHTML = header();
+  $('setup').innerHTML = setup();
+  renderMsgs();
+  renderComposer();
+}
+
+// MARK: - 操作
+
+const q = $('q');
+function takeText() { const t = q.value.trim(); q.value = ''; return t; }
+
+const actions = {
+  mode: d => assist.act('setMode', d.m),
+  pin: () => assist.act('setPinned', !A.pinned),
+  reset: () => { opened.clear(); assist.act('reset'); },
+  install: () => assist.act('install'),
+  start: () => assist.act('start'),
+  pullModel: () => assist.act('pullModel'),
+  openWinX: () => assist.act('openWinX'),
+  releases: () => assist.act('openWinX'),
+  settings: () => assist.act('openSettings'),
+  clearTaskNote: () => { A.task = null; render(); },
+  copy: d => {
+    const h = A.history[Number(d.i)];
+    if (h?.content) assist.act('copyText', h.content);
+  },
+};
+
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]');
+  if (!el || el.disabled) return;
+  actions[el.dataset.act]?.(el.dataset, el);
+});
+
+// 開いた答えを覚える（描き直しても開いたまま）
+document.addEventListener('toggle', e => {
+  const d = e.target;
+  if (!d.matches?.('details.ans')) return;
+  const i = Number(d.closest('.msg-ai')?.dataset.i), n = Number(d.dataset.ans);
+  if (!opened.has(i)) opened.set(i, new Set());
+  if (d.open) opened.get(i).add(n); else opened.get(i).delete(n);
+}, true);
+
+document.addEventListener('change', e => {
+  const el = e.target;
+  if (el.id === 'course') assist.act('setCourse', el.value);
+  if (el.dataset.actChange === 'model') assist.act('setModel', el.value);
+  if (el.dataset.actChange === 'think') assist.act('setThink', el.checked);
+});
+
+$('screen').addEventListener('click', () => assist.act('askScreen', takeText()));
+$('page').addEventListener('click', () => assist.act('askPage', takeText()));
+$('send').addEventListener('click', () => { const t = takeText(); if (t) assist.act('send', t); });
+$('stop').addEventListener('click', () => assist.act('cancel'));
+q.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    if (!A?.busy) { const t = takeText(); if (t) assist.act('send', t); }
+  }
+});
+
+assist.onState(s => { A = s; render(); });
+assist.act('init').then(s => { A = s; render(); q.focus(); });
