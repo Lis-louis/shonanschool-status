@@ -1,0 +1,180 @@
+import Foundation
+
+/// 「AI に聞く」で AI に渡す指示と、やりとりの組み立て。
+/// Windows 版 windows/src/main/assist-prompts.js と同じ文・同じ組み立てにすること（試験：AssistPromptsTests）。
+/// モードは 2 つ：answer（答えだけ）・explain（解き方：ポイント → ヒント → 解き方 → 答え）。
+enum AssistMode: String, CaseIterable, Codable, Sendable {
+    case answer, explain
+    var title: String { self == .answer ? "答えだけ" : "解き方" }
+    init(raw: String?) { self = AssistMode(rawValue: raw ?? "") ?? .answer }
+}
+
+/// 学生の 1 回の質問
+struct AssistPage: Sendable, Equatable {
+    var title = ""
+    var host = ""
+    var text: String
+    var selected = false
+}
+
+struct AssistTurn: Sendable, Equatable {
+    var text = ""
+    /// data:image/jpeg;base64,…
+    var image: String?
+    var page: AssistPage?
+}
+
+/// やりとりの 1 つ（質問か答え）
+struct AssistEntry: Sendable, Identifiable {
+    enum Role: Sendable { case user, assistant }
+    let id = UUID()
+    var role: Role
+    // 質問
+    var turn = AssistTurn()
+    var thumb: Data?
+    var course: String?
+    // 答え
+    var content = ""
+    var reasoning = ""
+    var error: String?
+    var done = false
+    var mode: AssistMode = .answer
+    var model: String?
+    var note: String?
+}
+
+enum AssistPrompts {
+    static let maxPageChars = 15000
+
+    static let common = [
+        "- 読み取れない・情報が足りない問題は、そう書く。推測で埋めない。",
+        "- 日本語で答える。数式は LaTeX を使わず、普通の文字で書く（例：x^2 + 3x = 0、√2、∫ f(x) dx）。",
+        "- 画面に写っている、問題と関係のないもの（メニュー・広告・ほかのタブなど）は無視する。",
+    ]
+
+    static func system(_ mode: AssistMode) -> String {
+        switch mode {
+        case .answer:
+            return ([
+                "あなたは大学生の課題を手伝うアシスタントです。送られた画面（画像）またはページの文から問題を読み取り、答えだけを簡潔に示してください。",
+                "- 問題が複数あれば、問題の番号（無ければ問題文の書き出し）ごとに、1 行ずつ答える。",
+                "- 選択式は、選ぶ選択肢をそのまま書く（記号があれば記号も）。いくつも選ぶ問題は、すべて書く。",
+                "- 記述式・計算は、答えを短く書く（計算は、式を 1 行だけ添えてよい）。",
+                "- 自信がない答えには「（自信なし）」と付ける。",
+                "- 前置きやまとめは書かない。",
+            ] + common).joined(separator: "\n")
+        case .explain:
+            return ([
+                "あなたは大学生の課題を手伝う家庭教師です。送られた画面（画像）またはページの文から問題を読み取り、学生が自分で解けるように導いてから、最後に答えを示してください。",
+                "問題ごとに、次の形で書いてください。",
+                "### 問題（番号や問題文の書き出し）",
+                "**ポイント**：何を問われているか、使う考え方・公式・授業の用語を 1〜2 行で。",
+                "**ヒント**：最初の一歩になるヒント。",
+                "**解き方**：手順を番号つきの箇条書きで。途中の式や、そうなる理由も書く。",
+                "【答え】答え",
+                "- 「【答え】」で始まる行を、問題ごとに必ず 1 つ書く（画面ではここを隠し、学生が押すと見えるようにします）。",
+                "- 自信がないところは、そう書く。",
+                "- やさしく、短めの文で。",
+            ] + common).joined(separator: "\n")
+        }
+    }
+
+    static func defaultQuestion(_ mode: AssistMode) -> String {
+        mode == .answer ? "この問題の答えを教えてください。" : "この問題の解き方を教えてください。"
+    }
+
+    /// 授業に沿って説明するための一言（科目名が分かるときだけ）
+    static func courseLine(_ course: String?) -> String {
+        let c = String((course ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
+        return c.isEmpty ? "" : "この問題は大学の授業「\(c)」のものです。その授業で習う考え方や用語に沿って答えてください。"
+    }
+
+    /// ページの文を、長すぎないように切る（空白の続きは縮める）
+    static func clipPage(_ text: String, max: Int = maxPageChars) -> String {
+        let t = text
+            .replacingOccurrences(of: "[ \t\u{3000}]+", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "\n\\s*\n\\s*\n+", with: "\n\n", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.count > max ? String(t.prefix(max)) + "\n…（長いので、ここまでにしました）" : t
+    }
+
+    /// 1 回の質問を、API に送る形（文だけなら文字列、画像つきなら content の配列）にする
+    static func userContent(_ turn: AssistTurn, mode: AssistMode) -> Any {
+        let q = turn.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var body = !q.isEmpty ? q : (turn.image != nil || turn.page != nil ? defaultQuestion(mode) : "")
+        if let page = turn.page {
+            let parts = [page.title, page.host].filter { !$0.isEmpty }
+            let place = parts.joined(separator: "（") + (parts.count == 2 ? "）" : "")
+            body += "\n\n\(page.selected ? "選んだ部分" : "ページ")\(place.isEmpty ? "" : "「\(place)」")の文：\n---\n\(clipPage(page.text))\n---"
+        }
+        guard let image = turn.image else { return body }
+        body += "\n\n（画面の切り抜きを添えます）"
+        return [["type": "text", "text": body], ["type": "image_url", "image_url": ["url": image]]] as [[String: Any]]
+    }
+
+    /// やりとり全体を API の messages にする（答えが無い・失敗した質問は送らない。最後の質問は送る）
+    static func buildMessages(_ history: [AssistEntry], mode: AssistMode, course: String?) -> [[String: Any]] {
+        let system = [self.system(mode), courseLine(course)].filter { !$0.isEmpty }.joined(separator: "\n")
+        var out: [[String: Any]] = [["role": "system", "content": system]]
+        for (i, h) in history.enumerated() {
+            switch h.role {
+            case .user:
+                if i < history.count - 1 {
+                    let next = history[i + 1]
+                    guard next.role == .assistant, !next.content.isEmpty, next.error == nil else { continue }
+                }
+                out.append(["role": "user", "content": userContent(h.turn, mode: mode)])
+            case .assistant:
+                if !h.content.isEmpty, h.error == nil { out.append(["role": "assistant", "content": h.content]) }
+            }
+        }
+        return out
+    }
+
+    /// ページの見出し・パンくずから、Moodle のコース名を探す（見つからなければ nil）
+    static func guessCourse(heading: String?, crumbs: [String], courses: [Course]) -> String? {
+        func norm(_ s: String?) -> String {
+            (s ?? "").precomposedStringWithCompatibilityMapping.components(separatedBy: .whitespacesAndNewlines).joined().lowercased()
+        }
+        let hay = ([heading] + crumbs.map { Optional($0) }).map(norm).filter { !$0.isEmpty }
+        guard !hay.isEmpty else { return nil }
+        for c in courses {
+            let names = [c.fullName, c.shortName].map(norm).filter { $0.count >= 2 }
+            if names.contains(where: { n in hay.contains { $0 == n || $0.contains(n) } }) { return c.fullName }
+        }
+        return nil
+    }
+}
+
+/// 答えの表示のための区切り（Windows 版 renderer/aimd.js と同じ考え方：解き方では「【答え】」の行を折りたたむ）
+enum AnswerFormat {
+    enum Block: Equatable {
+        case heading(String)
+        case text(String)
+        case answer(String)
+    }
+
+    static func blocks(_ content: String, explain: Bool) -> [Block] {
+        var out: [Block] = []
+        var para: [String] = []
+        func flush() {
+            if !para.isEmpty { out.append(.text(para.joined(separator: "\n"))); para = [] }
+        }
+        for raw in content.components(separatedBy: "\n") {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if let m = line.range(of: "^#{1,6}\\s+", options: .regularExpression) {
+                flush(); out.append(.heading(String(line[m.upperBound...])))
+            } else if explain, line.hasPrefix("【答え】") || line.hasPrefix("**【答え】") {
+                flush()
+                let a = line.replacingOccurrences(of: "^\\**【答え】\\**[:：]?\\s*", with: "", options: .regularExpression)
+                out.append(.answer(a.isEmpty ? "（答えの行が空でした）" : a))
+            } else if line.isEmpty {
+                flush()
+            } else {
+                para.append(raw)
+            }
+        }
+        flush()
+        return out
+    }
+}

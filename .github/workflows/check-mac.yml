@@ -1,0 +1,38 @@
+# Mac 版をビルドして試験する（Swift のファイルを変えた push のたび）。配布はしない。
+# Windows の PC で Swift を書いたときに、Mac が無くてもビルドできるかを確かめるため。
+# エラーは、ログを開かなくても見える注釈（annotation）にも出す。
+name: Mac 版の確認
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Sources/**'
+      - 'Tests/**'
+      - 'Package.swift'
+      - '.github/workflows/check-mac.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: ビルドと試験
+        run: |
+          set +e
+          swift build 2>&1 | tee build.log
+          code=${PIPESTATUS[0]}
+          if [ "$code" = 0 ]; then
+            swift test 2>&1 | tee test.log
+            code=${PIPESTATUS[0]}
+          fi
+          cat build.log test.log 2>/dev/null | grep -E 'error:|✘|failed' | grep -v '^warning' | sort -u | head -60 \
+            | sed 's/%/%25/g' | while IFS= read -r l; do echo "::error title=Mac::$l"; done
+          exit "$code"

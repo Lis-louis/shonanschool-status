@@ -1,0 +1,158 @@
+import Foundation
+import Testing
+@testable import CampusHub
+
+/// AI に聞く（Windows 版 windows/test/assist.test.js と同じ考え方の試験）
+@Suite struct AssistPromptsTests {
+    @Test func modesHaveTheirOwnInstructions() {
+        #expect(AssistPrompts.system(.answer).contains("答えだけを簡潔に"))
+        #expect(AssistPrompts.system(.explain).contains("【答え】"))
+        #expect(AssistPrompts.system(.explain).contains("**ヒント**"))
+        #expect(AssistMode(raw: "explain") == .explain)
+        #expect(AssistMode(raw: "?") == .answer)
+        #expect(AssistMode(raw: nil) == .answer)
+    }
+
+    @Test func userContentIsTextOrParts() {
+        #expect(AssistPrompts.userContent(AssistTurn(text: " 問1は？ "), mode: .answer) as? String == "問1は？")
+        let parts = AssistPrompts.userContent(AssistTurn(image: "data:image/jpeg;base64,AAAA"), mode: .explain) as? [[String: Any]]
+        #expect(parts?.count == 2)
+        #expect((parts?[0]["text"] as? String)?.hasPrefix("この問題の解き方を教えてください。") == true)
+        #expect((parts?[1]["image_url"] as? [String: String])?["url"] == "data:image/jpeg;base64,AAAA")
+        let page = AssistPrompts.userContent(AssistTurn(page: AssistPage(title: "小テスト", host: "moodle.example", text: "問1 1+1=?")), mode: .answer) as? String
+        #expect(page?.contains("ページ「小テスト（moodle.example）」の文：") == true)
+        #expect(page?.contains("問1 1+1=?") == true)
+        let sel = AssistPrompts.userContent(AssistTurn(page: AssistPage(text: "x", selected: true)), mode: .answer) as? String
+        #expect(sel?.contains("選んだ部分の文：") == true)
+    }
+
+    @Test func buildMessagesSkipsFailedTurns() {
+        let h = [
+            AssistEntry(role: .user, turn: AssistTurn(text: "A")),
+            AssistEntry(role: .assistant, error: "止めました"),
+            AssistEntry(role: .user, turn: AssistTurn(text: "B")),
+            AssistEntry(role: .assistant, content: "答えB"),
+            AssistEntry(role: .user, turn: AssistTurn(text: "C")),
+        ]
+        let m = AssistPrompts.buildMessages(h, mode: .answer, course: "線形代数")
+        #expect(m.count == 4)
+        #expect((m[0]["content"] as? String)?.contains("授業「線形代数」") == true)
+        #expect(m[1]["content"] as? String == "B")
+        #expect(m[2]["content"] as? String == "答えB")
+        #expect(m[3]["content"] as? String == "C")
+    }
+
+    @Test func clipPageShortensLongText() {
+        #expect(AssistPrompts.clipPage("a  \t b\n\n\n\nc") == "a b\n\nc")
+        let long = AssistPrompts.clipPage(String(repeating: "あ", count: 20), max: 10)
+        #expect(long.hasPrefix(String(repeating: "あ", count: 10) + "\n…"))
+    }
+
+    @Test func guessCourseFromHeadingOrCrumbs() {
+        let cs = [Course(id: 1, fullName: "情報数学Ⅰ", shortName: "2026-B31L07K101"), Course(id: 2, fullName: "英語", shortName: "EN")]
+        #expect(AssistPrompts.guessCourse(heading: "情報数学Ⅰ", crumbs: [], courses: cs) == "情報数学Ⅰ")
+        #expect(AssistPrompts.guessCourse(heading: "", crumbs: ["マイコース", "2026-B31L07K101", "第3回"], courses: cs) == "情報数学Ⅰ")
+        #expect(AssistPrompts.guessCourse(heading: "ダッシュボード", crumbs: [], courses: cs) == nil)
+    }
+
+    @Test func explainAnswersAreFolded() {
+        let b = AnswerFormat.blocks("### 問1\n**ポイント**：足し算\n\n【答え】2\n**【答え】**：3", explain: true)
+        #expect(b == [.heading("問1"), .text("**ポイント**：足し算"), .answer("2"), .answer("3")])
+        #expect(AnswerFormat.blocks("【答え】2", explain: false) == [.text("【答え】2")])
+    }
+}
+
+@Suite struct LocalAITests {
+    @Test func tiersFollowTotalMemory() {
+        #expect(LocalAI.tiersFor(totalGB: 8).map(\.key) == ["light"])
+        #expect(LocalAI.tiersFor(totalGB: 16).map(\.key) == ["light", "mid"])
+        #expect(LocalAI.tiersFor(totalGB: 32).map(\.key) == ["light", "mid", "high"])
+    }
+
+    @Test func modelOrderPicksTheSmartestThatFits() {
+        let all = LocalAI.tiers.map { LocalAI.Model(id: $0.id) }
+        let ids = LocalAI.tiers.map(\.id)
+        #expect(LocalAI.modelOrder(all, freeGB: 30) == [ids[2], ids[1], ids[0]])
+        #expect(LocalAI.modelOrder(all, freeGB: 8) == [ids[1], ids[0]])
+        #expect(LocalAI.modelOrder(all, freeGB: 6) == [ids[0]])
+        // 読み込めるものが無くても、いちばん軽いものを試す
+        #expect(LocalAI.modelOrder(all, freeGB: 1) == [ids[0]])
+        // 読み込み済みのモデルは、その分も空きとして数える
+        var loaded = all
+        loaded[2].state = "loaded"
+        #expect(LocalAI.modelOrder(loaded, freeGB: 1).first == ids[2])
+        // 3 つ以外のモデルは使わない
+        #expect(LocalAI.modelOrder([LocalAI.Model(id: "Qwen3-4B-4bit")], freeGB: 30).isEmpty)
+        #expect(LocalAI.modelOrder([LocalAI.Model(id: ids[1])], freeGB: 30) == [ids[1]])
+    }
+
+    @Test func memoryErrorsAllowRetry() {
+        #expect(LocalAI.isMemoryError(code: "memory_low", message: ""))
+        #expect(LocalAI.isMemoryError(code: nil, message: "model was unloaded"))
+        #expect(!LocalAI.isMemoryError(code: "context_length_exceeded", message: "too long"))
+    }
+
+    @Test func parsesStreamEvents() {
+        let e = LocalAI.parseEvent(#"data: {"choices":[{"delta":{"content":"答","reasoning_content":"考"}}]}"#)
+        #expect(e?.content == "答")
+        #expect(e?.reasoning == "考")
+        #expect(LocalAI.parseEvent("data: [DONE]")?.done == true)
+        #expect(LocalAI.parseEvent(": ping") == nil)
+        let err = LocalAI.parseEvent(#"data: {"error":{"code":"memory_low","message":"x"}}"#)
+        #expect(err?.error?.code == "memory_low")
+    }
+
+    @Test func errorTextIsFriendly() {
+        #expect(LocalAI.errorText(code: "memory_low", message: nil, retryAfter: 30).contains("30 秒"))
+        #expect(LocalAI.errorText(code: nil, message: "boom", retryAfter: nil) == "lisorizon-MLX：boom")
+        let f = LocalAI.failure(status: 503, body: Data(#"{"error":{"code":"model_cooldown","message":"m"}}"#.utf8), retryHeader: "5")
+        #expect(f.code == "model_cooldown")
+        #expect(f.message.contains("5 秒"))
+    }
+
+    @Test func parsesStatus() {
+        let s = LocalAI.parseStatus(Data(#"{"version":"0.5.1","models":[{"id":"gemma-4-e2b-it-4bit","state":"loaded"}],"download":{"model":"a/b","progress":0.5},"protection":{"state":"ok"}}"#.utf8))
+        #expect(s?.version == "0.5.1")
+        #expect(s?.models == [LocalAI.Model(id: "gemma-4-e2b-it-4bit", state: "loaded")])
+        #expect(s?.download?.progress == 0.5)
+        #expect(s?.protection == "ok")
+    }
+
+    @Test func picksOnlyAVerifiedZip() {
+        let digest = "sha256:" + String(repeating: "ab", count: 32)
+        let rel: [String: Any] = ["tag_name": "v0.5.1", "assets": [
+            ["name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/x/SHA256SUMS.txt", "digest": digest],
+            ["name": "lisorizon-MLX-0.5.1.zip", "browser_download_url": "https://github.com/Lis-louis/lisorizon-MLX/releases/download/v0.5.1/lisorizon-MLX-0.5.1.zip", "digest": digest],
+        ]]
+        let i = LocalAI.pickInstaller(rel)
+        #expect(i?.name == "lisorizon-MLX-0.5.1.zip")
+        #expect(i?.version == "0.5.1")
+        #expect(i?.sha256 == String(repeating: "ab", count: 32))
+        var noDigest = rel
+        noDigest["assets"] = [["name": "lisorizon-MLX-0.5.1.zip", "browser_download_url": "https://github.com/a.zip"]]
+        #expect(LocalAI.pickInstaller(noDigest) == nil)
+        var elsewhere = rel
+        elsewhere["assets"] = [["name": "lisorizon-MLX-0.5.1.zip", "browser_download_url": "https://evil.example/a.zip", "digest": digest]]
+        #expect(LocalAI.pickInstaller(elsewhere) == nil)
+    }
+
+    @Test func findsModelsOnDisk() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "campushub-models-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let ok = root.appending(path: "mlx-community/gemma-4-e2b-it-4bit")
+        let half = root.appending(path: "gemma-4-e4b-it-4bit")
+        try FileManager.default.createDirectory(at: ok, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: half, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: ok.appending(path: "config.json"))
+        try Data().write(to: ok.appending(path: "model.safetensors"))
+        try Data("{}".utf8).write(to: half.appending(path: "config.json"))
+        #expect(LocalAI.modelsIn(root).map(\.id) == ["gemma-4-e2b-it-4bit"])
+    }
+
+    @Test func aiIsOnForOldSettings() throws {
+        let old = try JSONDecoder().decode(AppPreferences.self, from: Data(#"{"showIntro":false}"#.utf8))
+        #expect(old.aiEnabled)
+        #expect(old.aiMode == "answer")
+        #expect(!old.showIntro)
+    }
+}

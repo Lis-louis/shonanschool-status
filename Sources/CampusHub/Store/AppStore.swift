@@ -53,6 +53,8 @@ final class AppStore {
             if prefs.apiEnabled != oldValue.apiEnabled || prefs.apiLAN != oldValue.apiLAN || prefs.apiPort != oldValue.apiPort {
                 applyAPI()
             }
+            if prefs.aiEnabled != oldValue.aiEnabled { assist.apply() }
+            if prefs.aiPinned != oldValue.aiPinned { assist.applyPinned() }
             if prefs.notificationsEnabled != oldValue.notificationsEnabled || prefs.notifyHoursBefore != oldValue.notifyHoursBefore {
                 Task { await updateNotifications() }
             }
@@ -86,6 +88,8 @@ final class AppStore {
     @ObservationIgnored private var sessions: [PortalService: HeadlessSession] = [:]
     /// 新しい版のお知らせ（GitHub Releases）
     let updater = AppUpdater()
+    /// AI に聞く（Assist.swift）
+    let assist = Assist()
 
     private static let configKey = "universityConfig.v2"
     private static let prefsKey = "appPreferences.v2"
@@ -114,8 +118,10 @@ final class AppStore {
         refreshSavedUsernames()
         removeMailData()
         updater.store = self
+        assist.store = self
         introVisible = pr.showIntro && Artwork.image("lisorizon_logo", ext: "png") != nil
         applyAPI()
+        assist.apply()
     }
 
     func browser(for s: PortalService) -> BrowserController { s == .moodle ? moodleBrowser : campusBrowser }

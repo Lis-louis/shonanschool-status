@@ -52,6 +52,14 @@ struct AppPreferences: Codable, Equatable, Sendable {
     var apiPort = LocalAPI.defaultPort
     /// 時限の時刻（"1": "09:00-10:30"）。時間割の見出しに時刻が無いときに API で使う
     var periodTimes: [String: String] = AppPreferences.defaultPeriodTimes
+    /// AI に聞く（lisorizon-MLX）。既定はオン（使うときに lisorizon-MLX を入れてもらう。Windows 版と同じ）
+    var aiEnabled = true
+    /// answer（答えだけ）・explain（解き方）
+    var aiMode = AssistMode.answer.rawValue
+    /// よく考えてから答える
+    var aiThink = true
+    /// AI の窓をほかのアプリの上に出す
+    var aiPinned = true
     static let defaultPeriodTimes = ["1": "09:00-10:30", "2": "10:40-12:10", "3": "13:00-14:30", "4": "14:40-16:10", "5": "16:20-17:50", "6": "18:00-19:30"]
 
     init() {}
@@ -77,6 +85,10 @@ struct AppPreferences: Codable, Equatable, Sendable {
         apiLAN = v(.apiLAN, d.apiLAN)
         apiPort = v(.apiPort, d.apiPort)
         periodTimes = v(.periodTimes, d.periodTimes)
+        aiEnabled = v(.aiEnabled, d.aiEnabled)
+        aiMode = v(.aiMode, d.aiMode)
+        aiThink = v(.aiThink, d.aiThink)
+        aiPinned = v(.aiPinned, d.aiPinned)
     }
 }
 

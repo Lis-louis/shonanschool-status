@@ -67,6 +67,8 @@ struct SettingsView: View {
                 }
             }
 
+            AISettingsCard()
+
             APISettingsCard()
 
             Card(title: "その他", symbol: "theatermasks") {

@@ -170,6 +170,21 @@ struct Sidebar: View {
                 }
             }
             .padding(.horizontal, compact ? 8 : 12).padding(.top, 6)
+            if store.prefs.aiEnabled {
+                Button { store.assist.open() } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "sparkles").frame(width: 20)
+                        if !compact { Text("AI に聞く"); Spacer() }
+                    }
+                    .font(.system(.body, design: .rounded))
+                    .padding(.horizontal, compact ? 10 : 14).padding(.vertical, 9)
+                    .foregroundStyle(p.accent)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("AI に聞く（\(Assist.shortcutLabel)）")
+                .padding(.horizontal, compact ? 8 : 12)
+            }
             Spacer()
         }
         .frame(width: compact ? 64 : 220)

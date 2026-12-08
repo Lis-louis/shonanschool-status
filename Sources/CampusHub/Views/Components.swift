@@ -323,6 +323,10 @@ struct BrowserPane: View {
                 .padding(.horizontal, 6)
                 Spacer()
                 if controller.isLoading { ProgressView().controlSize(.small) }
+                if store.prefs.aiEnabled {
+                    Button { store.assist.askPage(browser: controller) } label: { Image(systemName: "sparkles") }
+                        .help("このページの問題を AI に聞く（選んだ部分があれば、そこだけ）")
+                }
                 Button { Task { await controller.fillCredentialsNow() } } label: { Image(systemName: "key.fill") }
                     .help("保存したID・パスワードでログイン")
                 Menu {
@@ -361,7 +365,10 @@ struct BrowserPane: View {
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(p.line))
         .padding(12)
-        .onAppear { controller.loadIfNeeded(store.config.startURL(for: controller.service)) }
+        .onAppear {
+            store.assist.lastBrowser = controller.service
+            controller.loadIfNeeded(store.config.startURL(for: controller.service))
+        }
     }
 
     private func setCampus(_ key: WritableKeyPath<CampusSquareURLs, String>, _ url: URL) {
