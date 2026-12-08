@@ -98,6 +98,7 @@ elease
 sisd\`）で確かめた：/S でもスタート メニューとデスクトップのショートカットを作る（/NS なら作らない）。
 - 入れたあと（キャンパスハブが入れたときだけ）、ショートカットが無ければ念のため作る（`WinX.ensureShortcuts`）。
 - **未確認**：0.8.1 で、まだ入っていない PC での「lisorizon-winX を入れて使えるようにする」（0.8.0 は友だちの PC で失敗）／「おすすめのモデルを入れる」／「このページから」を Moodle の小テストで／解き方モードの画面での見た目／Google フォームの実物で答えの正しさ。
+- **バグチェック未確認（2026-12-08）**：Mac 版の AI に聞く（0.9.0）は、まだバグチェックをしていない。Mac で確認する。
 - **Mac 版（lisorizon-MLX・0.9.0）**：Windows 版と同じモード・同じ指示・同じ 3 段とメモリの選び方。**指示の文を変えるときは両方**（`assist-prompts.js` ⇔ `Services/AssistPrompts.swift`。文が同じことは node で確かめた）。
   - 作り：`Services/LocalAI.swift`（winx.js にあたる：`tiers`・`tiersFor`・`modelOrder`・`isMemoryError`・`modelsOnDisk`・`start`・`pull`・`chat`・`install`）、`Services/AssistPrompts.swift`（指示と `AnswerFormat`＝【答え】を折りたたむ）、
     `Store/Assist.swift`（assist.js にあたる。窓は NSWindow＋NSHostingView、近道は Carbon の `RegisterEventHotKey` で ⌃⇧Space）、`Views/AssistView.swift`（窓・`AISetupBox`・設定の `AISettingsCard`）。試験は `Tests/CampusHubTests/AssistTests.swift`。
