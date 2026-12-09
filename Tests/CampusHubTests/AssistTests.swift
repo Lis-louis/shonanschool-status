@@ -220,4 +220,22 @@ struct AssistMathTests {
         #expect(AnswerFormat.plainMath("文字（$x$）と $2x+3=11$") == "文字（x）と 2x+3=11")
         #expect(AnswerFormat.plainMath("$5 と $ 6") == "$5 と $ 6")
     }
+
+    @Test func texInsideMathBecomesPlainText() {
+        for (tex, plain) in AssistMathTests.cases { #expect(AnswerFormat.plainMath(tex) == plain) }
+    }
+
+    /// Windows 版 assist.test.js と同じ例
+    static let cases: [(String, String)] = [
+        (#"$\text{H}_2\text{O}$"#, "H₂O"),
+        (#"$x^2 + 3x = 0$"#, "x² + 3x = 0"),
+        (#"$\frac{1}{2} \times 4$"#, "1/2 × 4"),
+        (#"$\frac{x+1}{2}$"#, "(x+1)/2"),
+        (#"$\sqrt{2}$ と $\sqrt{x+1}$"#, "√2 と √(x+1)"),
+        (#"\(a \le b\)"#, "a ≤ b"),
+        (#"$10^{-3}$"#, "10⁻³"),
+        (#"$x_{n}$ と $\sin \theta$"#, "x_n と sin θ"),
+        (#"$$\left( a \cdot b \right)$$"#, "( a · b )"),
+        ("x_1 と H_2O", "x_1 と H_2O"),
+    ]
 }

@@ -23,6 +23,10 @@ struct CampusHubApp: App {
                     Button(s.title) { store.selection = s }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
                 }
                 Divider()
+                Button("AI に聞く") { store.assist.open() }
+                    .keyboardShortcut("a", modifiers: [.command, .shift])
+                    .disabled(!store.prefs.aiEnabled)
+                Divider()
                 Button("診断ログのフォルダを開く") { NSWorkspace.shared.activateFileViewerSelecting([DiagFile.url]) }
             }
             CommandGroup(after: .appInfo) {

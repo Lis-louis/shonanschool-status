@@ -176,9 +176,55 @@ enum AnswerFormat {
         case code(String)
     }
 
-    /// AI が指示に反して書く「$x$」の印を外す（数式はそのまま普通の文字で見せる。Windows 版 aimd.js と同じ）
+    /// AI が指示に反して書く数式（$…$・$$…$$・\(…\)）を、普通の文字にする（Windows 版 aimd.js の plainMath と同じ規則）
     static func plainMath(_ s: String) -> String {
-        s.replacingOccurrences(of: #"\$(?=\S)([^$\n]{1,120}?)(?<=\S)\$"#, with: "$1", options: .regularExpression)
+        replace(s, #"\$\$(.+?)\$\$|\$(?=\S)([^$\n]{1,200}?)(?<=\S)\$|\\\((.+?)\\\)"#) { g in tex(g[1] ?? g[2] ?? g[3] ?? "") }
+    }
+
+    static let texSymbols: [String: String] = [
+        "times": "×", "div": "÷", "cdot": "·", "pm": "±", "le": "≤", "leq": "≤", "ge": "≥", "geq": "≥", "ne": "≠", "neq": "≠",
+        "approx": "≈", "infty": "∞", "pi": "π", "theta": "θ", "alpha": "α", "beta": "β", "gamma": "γ", "lambda": "λ", "mu": "μ",
+        "sigma": "σ", "omega": "ω", "Delta": "Δ", "Sigma": "Σ", "sum": "Σ", "int": "∫", "to": "→", "rightarrow": "→", "Rightarrow": "⇒",
+        "circ": "°", "degree": "°", "left": "", "right": "",
+    ]
+    static let superscripts: [Character: Character] = ["0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹", "+": "⁺", "-": "⁻", "=": "⁼", "(": "⁽", ")": "⁾"]
+    static let subscripts: [Character: Character] = ["0": "₀", "1": "₁", "2": "₂", "3": "₃", "4": "₄", "5": "₅", "6": "₆", "7": "₇", "8": "₈", "9": "₉", "+": "₊", "-": "₋", "=": "₌", "(": "₍", ")": "₎"]
+
+    /// 数式の中身を普通の文字にする
+    static func tex(_ input: String) -> String {
+        var s = input
+        let simple = { (t: String) in t.range(of: "^[A-Za-z0-9.]+$", options: .regularExpression) != nil }
+        for _ in 0..<3 {
+            s = replace(s, #"\\(?:text|mathrm|mathbf|operatorname)\{([^{}]*)\}"#) { $0[1] ?? "" }
+            s = replace(s, #"\\frac\{([^{}]*)\}\{([^{}]*)\}"#) { g in
+                let wrap = { (t: String) in simple(t) ? t : "(\(t))" }
+                return wrap(g[1] ?? "") + "/" + wrap(g[2] ?? "")
+            }
+            s = replace(s, #"\\sqrt\{([^{}]*)\}"#) { g in simple(g[1] ?? "") ? "√\(g[1] ?? "")" : "√(\(g[1] ?? ""))" }
+        }
+        s = replace(s, #"([_^])(?:\{([^{}]*)\}|([0-9]))"#) { g in
+            let body = g[2] ?? g[3] ?? ""
+            let table = g[1] == "^" ? superscripts : subscripts
+            let mapped = body.compactMap { table[$0] }
+            return !body.isEmpty && mapped.count == body.count ? String(mapped) : (g[1] ?? "") + body
+        }
+        s = replace(s, #"\\([A-Za-z]+)"#) { g in texSymbols[g[1] ?? ""] ?? (g[1] ?? "") }
+        s = replace(s, #"\\[,;:!]"#) { _ in " " }
+        return s.replacingOccurrences(of: "{", with: "").replacingOccurrences(of: "}", with: "")
+    }
+
+    /// 正規表現で見つけたところを、組（g[0] が全体）を見て置き換える
+    private static func replace(_ s: String, _ pattern: String, _ f: ([String?]) -> String) -> String {
+        guard let re = try? NSRegularExpression(pattern: pattern) else { return s }
+        let ns = s as NSString
+        var out = "", last = 0
+        for m in re.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
+            out += ns.substring(with: NSRange(location: last, length: m.range.location - last))
+            let groups = (0..<m.numberOfRanges).map { i in m.range(at: i).location == NSNotFound ? nil : ns.substring(with: m.range(at: i)) }
+            out += f(groups)
+            last = m.range.location + m.range.length
+        }
+        return out + ns.substring(from: last)
     }
 
     static let answerMark = "^\\s*\\**【答え】\\**\\s*[:：]?\\s*"

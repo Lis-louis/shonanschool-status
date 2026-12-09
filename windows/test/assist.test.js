@@ -215,3 +215,19 @@ test('答えの表示：$x$ のような数式の印は外す', () => {
   assert.equal(MD.render('文字（$x$）と $2x+3=11$'), '<p>文字（x）と 2x+3=11</p>');
   assert.equal(MD.render('$5 と $ 6'), '<p>$5 と $ 6</p>');
 });
+
+test('答えの表示：$…$ の中の数式の書き方は、読みやすい文字にする（Mac 版 AssistMathTests と同じ例）', () => {
+  const cases = [
+    ['$\\text{H}_2\\text{O}$', 'H₂O'],
+    ['$x^2 + 3x = 0$', 'x² + 3x = 0'],
+    ['$\\frac{1}{2} \\times 4$', '1/2 × 4'],
+    ['$\\frac{x+1}{2}$', '(x+1)/2'],
+    ['$\\sqrt{2}$ と $\\sqrt{x+1}$', '√2 と √(x+1)'],
+    ['\\(a \\le b\\)', 'a ≤ b'],
+    ['$10^{-3}$', '10⁻³'],
+    ['$x_{n}$ と $\\sin \\theta$', 'x_n と sin θ'],
+    ['$$\\left( a \\cdot b \\right)$$', '( a · b )'],
+    ['x_1 と H_2O', 'x_1 と H_2O'],
+  ];
+  for (const [tex, plain] of cases) assert.equal(MD.plainMath(tex), plain, tex);
+});
