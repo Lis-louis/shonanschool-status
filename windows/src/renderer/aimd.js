@@ -58,12 +58,14 @@ const AIMD = (() => {
         if (rest.trim()) ans.push(`<p>${inline(esc(rest))}</p>`);
         continue;
       }
+      // 答えは、次の見出し・次の答え・次の問題の「**ポイント**」まで続く
+      if (ans && /^\s*\*\*ポイント\*\*/.test(raw)) closeAnswer();
       if (!hideAnswers && ANSWER.test(raw)) {
         closeList();
         push(`<p class="ansline"><b>答え</b>　${inline(esc(raw.replace(ANSWER, '')))}</p>`);
         continue;
       }
-      const ul = /^\s*[-*・]\s+(.*)$/.exec(raw), ol = /^\s*(\d+)[.)．]\s+(.*)$/.exec(raw);
+      const ul = /^\s*(?:[-*]\s+|・\s*)(\S.*)$/.exec(raw), ol = /^\s*(\d+)[.)．]\s+(.*)$/.exec(raw);
       if (ul || ol) {
         const kind = ul ? 'ul' : 'ol';
         if (list !== kind) { closeList(); push(`<${kind}>`); list = kind; }

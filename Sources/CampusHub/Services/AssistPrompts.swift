@@ -151,29 +151,75 @@ enum AnswerFormat {
     enum Block: Equatable {
         case heading(String)
         case text(String)
+        /// 解き方モードの答え（「答えを見る」で開く。次の見出し・「**ポイント**」・次の答えまで続く）
         case answer(String)
+        /// 答えだけモードの「【答え】…」の行
+        case answerLine(String)
+        case list(ordered: Bool, items: [String])
+        case code(String)
     }
 
+    static let answerMark = "^\\s*\\**【答え】\\**\\s*[:：]?\\s*"
+
+    /// AI の答え（Markdown の一部）を、表示のかたまりにする。Windows 版 renderer/aimd.js と同じ規則
     static func blocks(_ content: String, explain: Bool) -> [Block] {
         var out: [Block] = []
         var para: [String] = []
-        func flush() {
+        var list: (ordered: Bool, items: [String])?
+        var code: [String]?
+        var answer: [String]?
+        func flushPara() {
             if !para.isEmpty { out.append(.text(para.joined(separator: "\n"))); para = [] }
         }
-        for raw in content.components(separatedBy: "\n") {
-            let line = raw.trimmingCharacters(in: .whitespaces)
-            if let m = line.range(of: "^#{1,6}\\s+", options: .regularExpression) {
-                flush(); out.append(.heading(String(line[m.upperBound...])))
-            } else if explain, line.hasPrefix("【答え】") || line.hasPrefix("**【答え】") {
-                flush()
-                let a = line.replacingOccurrences(of: "^\\**【答え】\\**[:：]?\\s*", with: "", options: .regularExpression)
-                out.append(.answer(a.isEmpty ? "（答えの行が空でした）" : a))
-            } else if line.isEmpty {
-                flush()
-            } else {
-                para.append(raw)
-            }
+        func flushList() {
+            if let l = list { out.append(.list(ordered: l.ordered, items: l.items)); list = nil }
         }
+        func flush() { flushPara(); flushList() }
+        func closeAnswer() {
+            guard var a = answer else { return }
+            while a.last?.trimmingCharacters(in: .whitespaces).isEmpty == true { a.removeLast() }
+            while a.first?.trimmingCharacters(in: .whitespaces).isEmpty == true { a.removeFirst() }
+            out.append(.answer(a.isEmpty ? "（答えの行が空でした）" : a.joined(separator: "\n")))
+            answer = nil
+        }
+        func match(_ s: String, _ re: String) -> String? {
+            guard let r = s.range(of: re, options: .regularExpression) else { return nil }
+            return String(s[r.upperBound...])
+        }
+
+        for raw in content.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n") {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if code != nil {
+                if line.hasPrefix("```") { out.append(.code(code!.joined(separator: "\n"))); code = nil } else { code!.append(raw) }
+                continue
+            }
+            if let h = match(line, "^#{1,6}\\s+") {
+                closeAnswer(); flush(); out.append(.heading(h)); continue
+            }
+            if explain, let rest = match(line, answerMark) {
+                closeAnswer(); flush(); answer = rest.isEmpty ? [] : [rest]; continue
+            }
+            if answer != nil {
+                if line.hasPrefix("**ポイント**") { closeAnswer() } else { answer!.append(raw); continue }
+            }
+            if line.hasPrefix("```") { flush(); code = []; continue }
+            if !explain, let rest = match(line, answerMark) {
+                flush(); out.append(.answerLine(rest)); continue
+            }
+            let ul = match(line, "^(?:[-*]\\s+|・\\s*)"), ol = match(line, "^\\d+[.)．]\\s+")
+            if let item = ul ?? ol, !item.isEmpty {
+                flushPara()
+                let ordered = ul == nil
+                if list?.ordered != ordered { flushList(); list = (ordered, []) }
+                list!.items.append(item)
+                continue
+            }
+            if line.isEmpty { flush(); continue }
+            flushList()
+            para.append(raw)
+        }
+        if let c = code { flush(); out.append(.code(c.joined(separator: "\n"))) }
+        closeAnswer()
         flush()
         return out
     }

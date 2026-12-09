@@ -58,7 +58,21 @@ import Testing
     @Test func explainAnswersAreFolded() {
         let b = AnswerFormat.blocks("### 問1\n**ポイント**：足し算\n\n【答え】2\n**【答え】**：3", explain: true)
         #expect(b == [.heading("問1"), .text("**ポイント**：足し算"), .answer("2"), .answer("3")])
-        #expect(AnswerFormat.blocks("【答え】2", explain: false) == [.text("【答え】2")])
+        #expect(AnswerFormat.blocks("【答え】2", explain: false) == [.answerLine("2")])
+    }
+
+    @Test func explainAnswerKeepsFollowingLinesHidden() {
+        let b = AnswerFormat.blocks("### 問1\n【答え】2\n理由：1+1\n\n### 問2\n【答え】3", explain: true)
+        #expect(b == [.heading("問1"), .answer("2\n理由：1+1"), .heading("問2"), .answer("3")])
+        let c = AnswerFormat.blocks("【答え】\n- A\n- B\n**ポイント**：x", explain: true)
+        #expect(c == [.answer("- A\n- B"), .text("**ポイント**：x")])
+    }
+
+    @Test func listsAndCodeAreShaped() {
+        #expect(AnswerFormat.blocks("- a\n- b\n1. c", explain: false) == [.list(ordered: false, items: ["a", "b"]), .list(ordered: true, items: ["c"])])
+        #expect(AnswerFormat.blocks("```\nx=1\n```", explain: false) == [.code("x=1")])
+        #expect(AnswerFormat.blocks("```swift\nlet a = 1", explain: false) == [.code("let a = 1")])
+        #expect(AnswerFormat.blocks("・あ\n2) い", explain: false) == [.list(ordered: false, items: ["あ"]), .list(ordered: true, items: ["い"])])
     }
 }
 

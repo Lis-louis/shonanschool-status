@@ -148,6 +148,12 @@ test('解き方モードでは【答え】を折りたたむ。開いたもの�
   assert.equal(MD.countAnswers(md), 2);
 });
 
+test('解き方の答えは「**ポイント**」の行で閉じる。「・」は空白なしでも箇条書き', () => {
+  const h = MD.render('【答え】2\n理由\n**ポイント**：次', { hideAnswers: true });
+  assert.match(h, /<details[^>]*><summary>答えを見る<\/summary><div class="ansbody"><p>2<\/p><p>理由<\/p><\/div><\/details><p><b>ポイント<\/b>：次<\/p>/);
+  assert.match(MD.render('・あ\n・い'), /<ul><li>あ<\/li><li>い<\/li><\/ul>/);
+});
+
 test('入れたあと、無いショートカットだけを作る', () => {
   const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'winx-lnk-'));

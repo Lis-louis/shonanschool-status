@@ -169,19 +169,7 @@ private struct EntryView: View {
                     Text(entry.reasoning.isEmpty ? "読んでいます…" : "考えています…（\(entry.reasoning.count) 字）").font(.caption).foregroundStyle(p.subtle)
                 }
             }
-            ForEach(Array(AnswerFormat.blocks(entry.content, explain: entry.mode == .explain).enumerated()), id: \.offset) { _, b in
-                switch b {
-                case .heading(let t): Text(md(t)).font(.system(.headline, design: .rounded))
-                case .text(let t): Text(md(t)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                case .answer(let t):
-                    DisclosureGroup("答えを見る") {
-                        Text(md(t)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .padding(8)
-                    .background(p.tint.opacity(0.6), in: RoundedRectangle(cornerRadius: 10))
-                }
-            }
+            AnswerBlocks(blocks: AnswerFormat.blocks(entry.content, explain: entry.mode == .explain), streaming: !entry.done)
             if let e = entry.error {
                 Label(e, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(p.alert)
                     .fixedSize(horizontal: false, vertical: true)
@@ -190,6 +178,52 @@ private struct EntryView: View {
         .padding(10)
         .background(p.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(p.line))
+    }
+
+}
+
+/// 答えのかたまりを描く（答えの中も同じ描き方）
+private struct AnswerBlocks: View {
+    @Environment(\.palette) private var p
+    var blocks: [AnswerFormat.Block]
+    var streaming = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { i, b in
+                switch b {
+                case .heading(let t): Text(md(t)).font(.system(.headline, design: .rounded))
+                case .text(let t): Text(md(t)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                case .answerLine(let t):
+                    (Text("答え　").bold().foregroundStyle(p.accent) + Text(md(t))).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                case .list(let ordered, let items):
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(Array(items.enumerated()), id: \.offset) { n, item in
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text(ordered ? "\(n + 1)." : "・").foregroundStyle(p.subtle).monospacedDigit()
+                                Text(md(item)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                case .code(let t):
+                    Text(t).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(p.tint.opacity(0.7), in: RoundedRectangle(cornerRadius: 8))
+                case .answer(let t):
+                    DisclosureGroup {
+                        // 書いている途中の答えも、開くまでは見えない
+                        AnswerBlocks(blocks: AnswerFormat.blocks(t, explain: false))
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
+                    } label: {
+                        Text(streaming && i == blocks.count - 1 ? "答えを見る（書いています…）" : "答えを見る").fontWeight(.semibold)
+                    }
+                    .padding(8)
+                    .background(p.tint.opacity(0.6), in: RoundedRectangle(cornerRadius: 10))
+                }
+            }
+        }
     }
 
     /// **太字** などだけを読む（リンクは開かない）
