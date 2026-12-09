@@ -202,3 +202,15 @@ struct AssistPasteTests {
         #expect(Assist.pastedImage(pb) != nil)
     }
 }
+
+struct AssistWaitingTests {
+    @Test func waitingTextShowsLoadingAndSeconds() {
+        var e = AssistEntry(role: .assistant, model: "Gemma 4 E4B")
+        e.coldStart = true
+        #expect(e.waitingText(seconds: 12) == "Gemma 4 E4B を読み込んでいます…（12 秒。初めは少しかかります）")
+        e.coldStart = false
+        #expect(e.waitingText(seconds: 3) == "読んでいます…（3 秒）")
+        e.reasoning = "abc"
+        #expect(e.waitingText(seconds: 5) == "考えています…（3 字・5 秒）")
+    }
+}

@@ -192,9 +192,12 @@ private struct EntryView: View {
             }
             if let n = entry.note { Text(n).font(.caption).foregroundStyle(p.warn) }
             if entry.content.isEmpty, !entry.done {
-                HStack(spacing: 6) {
-                    ProgressView().controlSize(.small)
-                    Text(entry.reasoning.isEmpty ? "読んでいます…" : "考えています…（\(entry.reasoning.count) 字）").font(.caption).foregroundStyle(p.subtle)
+                TimelineView(.periodic(from: entry.started, by: 1)) { ctx in
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text(entry.waitingText(seconds: max(0, Int(ctx.date.timeIntervalSince(entry.started)))))
+                            .font(.caption).foregroundStyle(p.subtle).monospacedDigit()
+                    }
                 }
             }
             AnswerBlocks(blocks: AnswerFormat.blocks(entry.content, explain: entry.mode == .explain), streaming: !entry.done)

@@ -41,6 +41,16 @@ struct AssistEntry: Sendable, Identifiable {
     var mode: AssistMode = .answer
     var model: String?
     var note: String?
+    /// 聞き始めた時刻と、まだ読み込まれていないモデルで聞いたか（待ち時間の表示に使う）
+    var started = Date.now
+    var coldStart = false
+
+    /// 答えが届くまでの表示
+    func waitingText(seconds: Int) -> String {
+        if !reasoning.isEmpty { return "考えています…（\(reasoning.count) 字・\(seconds) 秒）" }
+        if coldStart, let model { return "\(model) を読み込んでいます…（\(seconds) 秒。初めは少しかかります）" }
+        return "読んでいます…（\(seconds) 秒）"
+    }
 }
 
 enum AssistPrompts {

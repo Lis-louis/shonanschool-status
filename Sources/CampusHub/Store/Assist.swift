@@ -409,6 +409,7 @@ final class Assist {
                 let messages = AssistPrompts.buildMessages(Array(history.dropLast()), mode: mode, course: course)
                 for (i, model) in order.enumerated() {
                     history[idx].model = LocalAI.title(of: model)
+                    history[idx].coldStart = !models.contains { $0.id == model && ["loaded", "busy"].contains($0.state) }
                     history[idx].content = ""
                     history[idx].reasoning = ""
                     do {
