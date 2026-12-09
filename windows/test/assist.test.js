@@ -231,3 +231,9 @@ test('答えの表示：$…$ の中の数式の書き方は、読みやすい�
   ];
   for (const [tex, plain] of cases) assert.equal(MD.plainMath(tex), plain, tex);
 });
+
+test('答えが空のまま終わった（途中でモデルを降ろされた）ときも、軽いモデルで聞き直す', () => {
+  assert.ok(W.isMemoryError({ code: 'empty_answer' }));
+  assert.equal(W.retryNote('empty_answer', 'Gemma 4 E4B'), '答えが返ってこなかったため、Gemma 4 E4B で聞き直しました');
+  assert.equal(W.retryNote('memory_low', 'Gemma 4 E4B'), 'メモリが足りないため、Gemma 4 E4B で聞き直しました');
+});

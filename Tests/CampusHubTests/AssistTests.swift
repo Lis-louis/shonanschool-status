@@ -239,3 +239,11 @@ struct AssistMathTests {
         ("x_1 と H_2O", "x_1 と H_2O"),
     ]
 }
+
+struct AssistRetryTests {
+    @Test func emptyAnswerIsRetriedWithLighterModel() {
+        #expect(LocalAI.isMemoryError(code: "empty_answer", message: ""))
+        #expect(LocalAI.retryNote(code: "empty_answer", next: "Gemma 4 E4B") == "答えが返ってこなかったため、Gemma 4 E4B で聞き直しました")
+        #expect(LocalAI.retryNote(code: "memory_low", next: "Gemma 4 E4B") == "メモリが足りないため、Gemma 4 E4B で聞き直しました")
+    }
+}

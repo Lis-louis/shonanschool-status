@@ -419,19 +419,18 @@ final class Assist {
                             self.history[idx].content += c
                             self.history[idx].reasoning += r
                         }
+                        // 途中でモデルを降ろされると、答えが空のまま終わる。軽いモデルで聞き直す
+                        if history[idx].content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { throw LocalAI.emptyAnswer }
                         break
                     } catch {
                         let f = error as? LocalAI.Failure
                         guard !Task.isCancelled, i + 1 < order.count,
                               LocalAI.isMemoryError(code: f?.code, message: error.localizedDescription) else { throw error }
                         let next = LocalAI.title(of: order[i + 1])
-                        history[idx].note = "メモリが足りないため、\(next) で聞き直しました"
+                        history[idx].note = LocalAI.retryNote(code: f?.code, next: next)
                         store?.diag("AI", "\(LocalAI.title(of: model)) が使えませんでした（\(f?.code ?? error.localizedDescription)）。\(next) で聞き直します", ok: false)
                         await refresh()
                     }
-                }
-                if history[idx].content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    history[idx].error = "AI から答えが返ってきませんでした。もう一度聞くか、「よく考えてから答える」を切り替えてみてください"
                 }
             } catch {
                 guard idx < history.count else { return }

@@ -184,8 +184,13 @@ const tierTitle = id => TIERS.find(t => t.id === id)?.title ?? id;
 
 /** メモリが足りないなどで、軽いモデルで聞き直せば答えられそうなエラーか */
 function isMemoryError(e) {
-  return ['memory_low', 'model_cooldown', 'model_in_use', 'protection_paused'].includes(e?.code)
+  return ['memory_low', 'model_cooldown', 'model_in_use', 'protection_paused', 'empty_answer'].includes(e?.code)
     || /memory|メモリ|unload|降ろ|out of|alloc/i.test(String(e?.message ?? ''));
+}
+
+/** 軽いモデルで聞き直したときに、答えの上に出す一言（Mac 版 LocalAI.retryNote と同じ） */
+function retryNote(code, next) {
+  return code === 'empty_answer' ? `答えが返ってこなかったため、${next} で聞き直しました` : `メモリが足りないため、${next} で聞き直しました`;
 }
 
 /** モデルのダウンロードを頼む（進み具合は status().download） */
@@ -348,6 +353,6 @@ function ensureShortcuts(exe, { desktop, writeLink }) {
 
 module.exports = {
   ensureShortcuts, parseInstallLocation, forgetInstallDir,
-  REPO, RELEASES_PAGE, DEFAULT_PORT, port, exePath, status, start, openApp, TIERS, tiersFor, tierPlan, modelOrder, modelsOnDisk, tierTitle, isMemoryError, pull,
+  REPO, RELEASES_PAGE, DEFAULT_PORT, port, exePath, status, start, openApp, TIERS, tiersFor, tierPlan, modelOrder, modelsOnDisk, tierTitle, isMemoryError, retryNote, pull,
   errorText, feedSSE, chat, pickInstaller, install,
 };
