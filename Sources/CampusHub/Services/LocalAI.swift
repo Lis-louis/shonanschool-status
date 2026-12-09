@@ -95,8 +95,16 @@ enum LocalAI {
 
     /// メモリが足りないなどで、軽いモデルで聞き直せば答えられそうなエラーか
     static func isMemoryError(code: String?, message: String) -> Bool {
-        if let code, ["memory_low", "model_cooldown", "model_in_use", "protection_paused"].contains(code) { return true }
+        if let code, ["memory_low", "model_cooldown", "model_in_use", "protection_paused", "empty_answer"].contains(code) { return true }
         return message.range(of: "memory|メモリ|unload|降ろ|out of|alloc", options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// 答えが空のまま終わったとき（途中でモデルを降ろされたなど）。軽いモデルで聞き直す
+    static let emptyAnswer = Failure(message: "AI から答えが返ってきませんでした。もう一度聞くか、「よく考えてから答える」を切り替えてみてください", code: "empty_answer")
+
+    /// 軽いモデルで聞き直したときに、答えの上に出す一言（Windows 版 retryNote と同じ）
+    static func retryNote(code: String?, next: String) -> String {
+        code == "empty_answer" ? "答えが返ってこなかったため、\(next) で聞き直しました" : "メモリが足りないため、\(next) で聞き直しました"
     }
 
     // MARK: - 設定と、入っているもの

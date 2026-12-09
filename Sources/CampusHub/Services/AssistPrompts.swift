@@ -41,10 +41,27 @@ struct AssistEntry: Sendable, Identifiable {
     var mode: AssistMode = .answer
     var model: String?
     var note: String?
+    /// 聞き始めた時刻と、まだ読み込まれていないモデルで聞いたか（待ち時間の表示に使う）
+    var started = Date.now
+    var coldStart = false
+
+    /// 答えが届くまでの表示
+    func waitingText(seconds: Int) -> String {
+        if !reasoning.isEmpty { return "考えています…（\(reasoning.count) 字・\(seconds) 秒）" }
+        if coldStart, let model { return "\(model) を読み込んでいます…（\(seconds) 秒。初めは少しかかります）" }
+        return "読んでいます…（\(seconds) 秒）"
+    }
 }
 
 enum AssistPrompts {
     static let maxPageChars = 15000
+
+    /// 答えのあとに出す「続けて聞く」ボタン（Windows 版 FOLLOW_UPS と同じ文）
+    static let followUps: [(label: String, text: String)] = [
+        (label: "もっとくわしく", text: "今の答えを、もっとくわしく、順を追って説明してください。"),
+        (label: "ヒントだけ", text: "答えは言わずに、自分で解くためのヒントだけを教えてください。"),
+        (label: "別の解き方", text: "今とは別の考え方・解き方で説明してください。"),
+    ]
 
     static let common = [
         "- 読み取れない・情報が足りない問題は、そう書く。推測で埋めない。",
@@ -151,29 +168,134 @@ enum AnswerFormat {
     enum Block: Equatable {
         case heading(String)
         case text(String)
+        /// 解き方モードの答え（「答えを見る」で開く。次の見出し・「**ポイント**」・次の答えまで続く）
         case answer(String)
+        /// 答えだけモードの「【答え】…」の行
+        case answerLine(String)
+        case list(ordered: Bool, items: [String])
+        case code(String)
     }
 
+    /// AI が指示に反して書く数式（$…$・$$…$$・\(…\)）を、普通の文字にする（Windows 版 aimd.js の plainMath と同じ規則）
+    static func plainMath(_ s: String) -> String {
+        replace(s, #"\$\$(.+?)\$\$|\$(?=\S)([^$\n]{1,200}?)(?<=\S)\$|\\\((.+?)\\\)"#) { g in tex(g[1] ?? g[2] ?? g[3] ?? "") }
+    }
+
+    static let texSymbols: [String: String] = [
+        "times": "×", "div": "÷", "cdot": "·", "pm": "±", "le": "≤", "leq": "≤", "ge": "≥", "geq": "≥", "ne": "≠", "neq": "≠",
+        "approx": "≈", "infty": "∞", "pi": "π", "theta": "θ", "alpha": "α", "beta": "β", "gamma": "γ", "lambda": "λ", "mu": "μ",
+        "sigma": "σ", "omega": "ω", "Delta": "Δ", "Sigma": "Σ", "sum": "Σ", "int": "∫", "to": "→", "rightarrow": "→", "Rightarrow": "⇒",
+        "circ": "°", "degree": "°", "left": "", "right": "",
+    ]
+    static let superscripts: [Character: Character] = ["0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹", "+": "⁺", "-": "⁻", "=": "⁼", "(": "⁽", ")": "⁾"]
+    static let subscripts: [Character: Character] = ["0": "₀", "1": "₁", "2": "₂", "3": "₃", "4": "₄", "5": "₅", "6": "₆", "7": "₇", "8": "₈", "9": "₉", "+": "₊", "-": "₋", "=": "₌", "(": "₍", ")": "₎"]
+
+    /// 数式の中身を普通の文字にする
+    static func tex(_ input: String) -> String {
+        var s = input
+        let simple = { (t: String) in t.range(of: "^[A-Za-z0-9.]+$", options: .regularExpression) != nil }
+        for _ in 0..<3 {
+            s = replace(s, #"\\(?:text|mathrm|mathbf|operatorname)\{([^{}]*)\}"#) { $0[1] ?? "" }
+            s = replace(s, #"\\frac\{([^{}]*)\}\{([^{}]*)\}"#) { g in
+                let wrap = { (t: String) in simple(t) ? t : "(\(t))" }
+                return wrap(g[1] ?? "") + "/" + wrap(g[2] ?? "")
+            }
+            s = replace(s, #"\\sqrt\{([^{}]*)\}"#) { g in simple(g[1] ?? "") ? "√\(g[1] ?? "")" : "√(\(g[1] ?? ""))" }
+        }
+        s = replace(s, #"([_^])(?:\{([^{}]*)\}|([0-9]))"#) { g in
+            let body = g[2] ?? g[3] ?? ""
+            let table = g[1] == "^" ? superscripts : subscripts
+            let mapped = body.compactMap { table[$0] }
+            return !body.isEmpty && mapped.count == body.count ? String(mapped) : (g[1] ?? "") + body
+        }
+        s = replace(s, #"\\([A-Za-z]+)"#) { g in texSymbols[g[1] ?? ""] ?? (g[1] ?? "") }
+        s = replace(s, #"\\[,;:!]"#) { _ in " " }
+        return s.replacingOccurrences(of: "{", with: "").replacingOccurrences(of: "}", with: "")
+    }
+
+    /// 正規表現で見つけたところを、組（g[0] が全体）を見て置き換える
+    private static func replace(_ s: String, _ pattern: String, _ f: ([String?]) -> String) -> String {
+        guard let re = try? NSRegularExpression(pattern: pattern) else { return s }
+        let ns = s as NSString
+        var out = "", last = 0
+        for m in re.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
+            out += ns.substring(with: NSRange(location: last, length: m.range.location - last))
+            let groups = (0..<m.numberOfRanges).map { i in m.range(at: i).location == NSNotFound ? nil : ns.substring(with: m.range(at: i)) }
+            out += f(groups)
+            last = m.range.location + m.range.length
+        }
+        return out + ns.substring(from: last)
+    }
+
+    static let answerMark = "^\\s*\\**【答え】\\**\\s*[:：]?\\s*"
+
+    /// AI の答え（Markdown の一部）を、表示のかたまりにする。Windows 版 renderer/aimd.js と同じ規則
     static func blocks(_ content: String, explain: Bool) -> [Block] {
         var out: [Block] = []
         var para: [String] = []
-        func flush() {
+        var list: (ordered: Bool, items: [String])?
+        var code: [String]?
+        var answer: [String]?
+        var answerCode = false
+        func flushPara() {
             if !para.isEmpty { out.append(.text(para.joined(separator: "\n"))); para = [] }
         }
-        for raw in content.components(separatedBy: "\n") {
-            let line = raw.trimmingCharacters(in: .whitespaces)
-            if let m = line.range(of: "^#{1,6}\\s+", options: .regularExpression) {
-                flush(); out.append(.heading(String(line[m.upperBound...])))
-            } else if explain, line.hasPrefix("【答え】") || line.hasPrefix("**【答え】") {
-                flush()
-                let a = line.replacingOccurrences(of: "^\\**【答え】\\**[:：]?\\s*", with: "", options: .regularExpression)
-                out.append(.answer(a.isEmpty ? "（答えの行が空でした）" : a))
-            } else if line.isEmpty {
-                flush()
-            } else {
-                para.append(raw)
-            }
+        func flushList() {
+            if let l = list { out.append(.list(ordered: l.ordered, items: l.items)); list = nil }
         }
+        func flush() { flushPara(); flushList() }
+        func closeAnswer() {
+            guard var a = answer else { return }
+            while a.last?.trimmingCharacters(in: .whitespaces).isEmpty == true { a.removeLast() }
+            while a.first?.trimmingCharacters(in: .whitespaces).isEmpty == true { a.removeFirst() }
+            out.append(.answer(a.isEmpty ? "（答えの行が空でした）" : a.joined(separator: "\n")))
+            answer = nil
+            answerCode = false
+        }
+        func match(_ s: String, _ re: String) -> String? {
+            guard let r = s.range(of: re, options: .regularExpression) else { return nil }
+            return String(s[r.upperBound...])
+        }
+
+        for raw in content.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n") {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            // 答えの中のコード：中の「# …」などを見出しと取り違えない（Windows 版はコードの判定が先）
+            if answer != nil, answerCode || line.hasPrefix("```") {
+                if line.hasPrefix("```") { answerCode.toggle() }
+                answer!.append(raw)
+                continue
+            }
+            if code != nil {
+                if line.hasPrefix("```") { out.append(.code(code!.joined(separator: "\n"))); code = nil } else { code!.append(raw) }
+                continue
+            }
+            if let h = match(line, "^#{1,6}\\s+") {
+                closeAnswer(); flush(); out.append(.heading(h)); continue
+            }
+            if explain, let rest = match(line, answerMark) {
+                closeAnswer(); flush(); answer = rest.isEmpty ? [] : [rest]; continue
+            }
+            if answer != nil {
+                if line.hasPrefix("**ポイント**") { closeAnswer() } else { answer!.append(raw); continue }
+            }
+            if line.hasPrefix("```") { flush(); code = []; continue }
+            if !explain, let rest = match(line, answerMark) {
+                flush(); out.append(.answerLine(rest)); continue
+            }
+            let ul = match(line, "^(?:[-*]\\s+|・\\s*)"), ol = match(line, "^\\d+[.)．]\\s+")
+            if let item = ul ?? ol, !item.isEmpty {
+                flushPara()
+                let ordered = ul == nil
+                if list?.ordered != ordered { flushList(); list = (ordered, []) }
+                list!.items.append(item)
+                continue
+            }
+            if line.isEmpty { flush(); continue }
+            flushList()
+            para.append(raw)
+        }
+        if let c = code { flush(); out.append(.code(c.joined(separator: "\n"))) }
+        closeAnswer()
         flush()
         return out
     }

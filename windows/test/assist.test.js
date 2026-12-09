@@ -148,6 +148,12 @@ test('解き方モードでは【答え】を折りたたむ。開いたもの�
   assert.equal(MD.countAnswers(md), 2);
 });
 
+test('解き方の答えは「**ポイント**」の行で閉じる。「・」は空白なしでも箇条書き', () => {
+  const h = MD.render('【答え】2\n理由\n**ポイント**：次', { hideAnswers: true });
+  assert.match(h, /<details[^>]*><summary>答えを見る<\/summary><div class="ansbody"><p>2<\/p><p>理由<\/p><\/div><\/details><p><b>ポイント<\/b>：次<\/p>/);
+  assert.match(MD.render('・あ\n・い'), /<ul><li>あ<\/li><li>い<\/li><\/ul>/);
+});
+
 test('入れたあと、無いショートカットだけを作る', () => {
   const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'winx-lnk-'));
@@ -197,4 +203,37 @@ test('lisorizon-winX が止まっていても、入っているモデルをフ�
     process.env.LOCALAPPDATA = old;
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('続けて聞くボタン：3 つの文。Mac 版（AssistPrompts.swift）と同じ文', () => {
+  assert.deepEqual(P.FOLLOW_UPS.map(f => f.label), ['もっとくわしく', 'ヒントだけ', '別の解き方']);
+  const swift = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../Sources/CampusHub/Services/AssistPrompts.swift'), 'utf8');
+  for (const f of P.FOLLOW_UPS) assert.ok(swift.includes(`(label: "${f.label}", text: "${f.text}")`), f.label);
+});
+
+test('答えの表示：$x$ のような数式の印は外す', () => {
+  assert.equal(MD.render('文字（$x$）と $2x+3=11$'), '<p>文字（x）と 2x+3=11</p>');
+  assert.equal(MD.render('$5 と $ 6'), '<p>$5 と $ 6</p>');
+});
+
+test('答えの表示：$…$ の中の数式の書き方は、読みやすい文字にする（Mac 版 AssistMathTests と同じ例）', () => {
+  const cases = [
+    ['$\\text{H}_2\\text{O}$', 'H₂O'],
+    ['$x^2 + 3x = 0$', 'x² + 3x = 0'],
+    ['$\\frac{1}{2} \\times 4$', '1/2 × 4'],
+    ['$\\frac{x+1}{2}$', '(x+1)/2'],
+    ['$\\sqrt{2}$ と $\\sqrt{x+1}$', '√2 と √(x+1)'],
+    ['\\(a \\le b\\)', 'a ≤ b'],
+    ['$10^{-3}$', '10⁻³'],
+    ['$x_{n}$ と $\\sin \\theta$', 'x_n と sin θ'],
+    ['$$\\left( a \\cdot b \\right)$$', '( a · b )'],
+    ['x_1 と H_2O', 'x_1 と H_2O'],
+  ];
+  for (const [tex, plain] of cases) assert.equal(MD.plainMath(tex), plain, tex);
+});
+
+test('答えが空のまま終わった（途中でモデルを降ろされた）ときも、軽いモデルで聞き直す', () => {
+  assert.ok(W.isMemoryError({ code: 'empty_answer' }));
+  assert.equal(W.retryNote('empty_answer', 'Gemma 4 E4B'), '答えが返ってこなかったため、Gemma 4 E4B で聞き直しました');
+  assert.equal(W.retryNote('memory_low', 'Gemma 4 E4B'), 'メモリが足りないため、Gemma 4 E4B で聞き直しました');
 });

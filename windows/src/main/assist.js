@@ -11,6 +11,7 @@ const Prompts = require('./assist-prompts');
 
 const SHORTCUT = 'Control+Shift+Space';
 const SHORTCUT_LABEL = 'Ctrl+Shift+Space';
+const EMPTY_ANSWER = 'AI から答えが返ってきませんでした。もう一度聞くか、「よく考えてから答える」を切り替えてみてください';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 /** アプリ内ブラウザのページから、問題を読むための文を取り出す（選んだ部分があれば、それだけ） */
@@ -77,7 +78,7 @@ class Assist {
       history: this.history.map(h => (h.role === 'user'
         ? { role: 'user', text: h.text, thumb: h.thumb ?? null, page: h.page ? { title: h.page.title, host: h.page.host, chars: h.page.text.length, selected: !!h.page.selected } : null, course: h.course ?? null }
         : { role: 'assistant', content: h.content, reasoning: h.reasoning.length, error: h.error ?? null, done: !!h.done, mode: h.mode, model: h.model ?? null, note: h.note ?? null })),
-      busy: this.busy,
+      busy: this.busy, followUps: Prompts.FOLLOW_UPS,
     };
   }
 
@@ -420,16 +421,17 @@ class Assist {
               if (Date.now() - last > 80) { last = Date.now(); this.emit(); }
             },
           });
+          // 途中でモデルを降ろされると、答えが空のまま終わる。軽いモデルで聞き直す
+          if (!answer.content.trim()) throw Object.assign(new Error(EMPTY_ANSWER), { code: 'empty_answer' });
           break;
         } catch (e) {
           const next = order[i + 1];
           if (this.abort.signal.aborted || !next || !WinX.isMemoryError(e)) throw e;
-          answer.note = `メモリが足りないため、${WinX.tierTitle(next)} で聞き直しました`;
+          answer.note = WinX.retryNote(e.code, WinX.tierTitle(next));
           this.store.diag('AI', `${answer.model} が使えませんでした（${e.code ?? e.message}）。${WinX.tierTitle(next)} で聞き直します`, false);
           await this.refresh();
         }
       }
-      if (!answer.content.trim()) answer.error = 'AI から答えが返ってきませんでした。もう一度聞くか、「よく考えてから答える」を切り替えてみてください';
     } catch (e) {
       if (this.abort?.signal.aborted) answer.error = answer.content ? null : '止めました';
       else {

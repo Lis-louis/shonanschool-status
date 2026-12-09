@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import CampusHub
@@ -58,7 +59,26 @@ import Testing
     @Test func explainAnswersAreFolded() {
         let b = AnswerFormat.blocks("### 問1\n**ポイント**：足し算\n\n【答え】2\n**【答え】**：3", explain: true)
         #expect(b == [.heading("問1"), .text("**ポイント**：足し算"), .answer("2"), .answer("3")])
-        #expect(AnswerFormat.blocks("【答え】2", explain: false) == [.text("【答え】2")])
+        #expect(AnswerFormat.blocks("【答え】2", explain: false) == [.answerLine("2")])
+    }
+
+    @Test func explainAnswerKeepsFollowingLinesHidden() {
+        let b = AnswerFormat.blocks("### 問1\n【答え】2\n理由：1+1\n\n### 問2\n【答え】3", explain: true)
+        #expect(b == [.heading("問1"), .answer("2\n理由：1+1"), .heading("問2"), .answer("3")])
+        let c = AnswerFormat.blocks("【答え】\n- A\n- B\n**ポイント**：x", explain: true)
+        #expect(c == [.answer("- A\n- B"), .text("**ポイント**：x")])
+    }
+
+    @Test func codeInsideAnswerStaysHidden() {
+        let b = AnswerFormat.blocks("【答え】\n```python\n# 合計\nprint(1)\n```\n### 問2", explain: true)
+        #expect(b == [.answer("```python\n# 合計\nprint(1)\n```"), .heading("問2")])
+    }
+
+    @Test func listsAndCodeAreShaped() {
+        #expect(AnswerFormat.blocks("- a\n- b\n1. c", explain: false) == [.list(ordered: false, items: ["a", "b"]), .list(ordered: true, items: ["c"])])
+        #expect(AnswerFormat.blocks("```\nx=1\n```", explain: false) == [.code("x=1")])
+        #expect(AnswerFormat.blocks("```swift\nlet a = 1", explain: false) == [.code("let a = 1")])
+        #expect(AnswerFormat.blocks("・あ\n2) い", explain: false) == [.list(ordered: false, items: ["あ"]), .list(ordered: true, items: ["い"])])
     }
 }
 
@@ -154,5 +174,87 @@ import Testing
         #expect(old.aiEnabled)
         #expect(old.aiMode == "answer")
         #expect(!old.showIntro)
+    }
+}
+
+@MainActor
+struct AssistImageTests {
+    @Test func pastedImageIsSentAsJPEGUpTo1600() throws {
+        let ctx = try #require(CGContext(data: nil, width: 3200, height: 800, bitsPerComponent: 8, bytesPerRow: 0,
+                                         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let img = NSImage(cgImage: try #require(ctx.makeImage()), size: NSSize(width: 3200, height: 800))
+        let p = try #require(Assist.imagePayload(img))
+        #expect(p.image.hasPrefix("data:image/jpeg;base64,"))
+        let data = try #require(Data(base64Encoded: String(p.image.dropFirst("data:image/jpeg;base64,".count))))
+        let rep = try #require(NSBitmapImageRep(data: data))
+        #expect(rep.pixelsWide == 1600 && rep.pixelsHigh == 400)
+        #expect(p.thumb != nil)
+    }
+
+    @Test func imageNotSentKeepsDraft() {
+        // 送れないとき（ここでは設定が無い＝オフ）は false。呼ぶ側は書きかけの質問を消さない
+        let a = Assist()
+        #expect(a.askImage(NSImage(size: NSSize(width: 10, height: 10)), text: "問1") == false)
+    }
+}
+
+@MainActor
+struct AssistPasteTests {
+    @Test func textIsPastedAsTextButImageIsAsked() throws {
+        let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
+        pb.clearContents(); pb.setString("問1", forType: .string)
+        #expect(Assist.pastedImage(pb) == nil)
+        let ctx = try #require(CGContext(data: nil, width: 10, height: 10, bitsPerComponent: 8, bytesPerRow: 0,
+                                         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let cg = try #require(ctx.makeImage())
+        let png = try #require(NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]))
+        pb.clearContents(); pb.setData(png, forType: .png)
+        #expect(Assist.pastedImage(pb) != nil)
+    }
+}
+
+struct AssistWaitingTests {
+    @Test func waitingTextShowsLoadingAndSeconds() {
+        var e = AssistEntry(role: .assistant, model: "Gemma 4 E4B")
+        e.coldStart = true
+        #expect(e.waitingText(seconds: 12) == "Gemma 4 E4B を読み込んでいます…（12 秒。初めは少しかかります）")
+        e.coldStart = false
+        #expect(e.waitingText(seconds: 3) == "読んでいます…（3 秒）")
+        e.reasoning = "abc"
+        #expect(e.waitingText(seconds: 5) == "考えています…（3 字・5 秒）")
+    }
+}
+
+struct AssistMathTests {
+    @Test func dollarMathMarksAreRemoved() {
+        #expect(AnswerFormat.plainMath("文字（$x$）と $2x+3=11$") == "文字（x）と 2x+3=11")
+        #expect(AnswerFormat.plainMath("$5 と $ 6") == "$5 と $ 6")
+    }
+
+    @Test func texInsideMathBecomesPlainText() {
+        for (tex, plain) in AssistMathTests.cases { #expect(AnswerFormat.plainMath(tex) == plain) }
+    }
+
+    /// Windows 版 assist.test.js と同じ例
+    static let cases: [(String, String)] = [
+        (#"$\text{H}_2\text{O}$"#, "H₂O"),
+        (#"$x^2 + 3x = 0$"#, "x² + 3x = 0"),
+        (#"$\frac{1}{2} \times 4$"#, "1/2 × 4"),
+        (#"$\frac{x+1}{2}$"#, "(x+1)/2"),
+        (#"$\sqrt{2}$ と $\sqrt{x+1}$"#, "√2 と √(x+1)"),
+        (#"\(a \le b\)"#, "a ≤ b"),
+        (#"$10^{-3}$"#, "10⁻³"),
+        (#"$x_{n}$ と $\sin \theta$"#, "x_n と sin θ"),
+        (#"$$\left( a \cdot b \right)$$"#, "( a · b )"),
+        ("x_1 と H_2O", "x_1 と H_2O"),
+    ]
+}
+
+struct AssistRetryTests {
+    @Test func emptyAnswerIsRetriedWithLighterModel() {
+        #expect(LocalAI.isMemoryError(code: "empty_answer", message: ""))
+        #expect(LocalAI.retryNote(code: "empty_answer", next: "Gemma 4 E4B") == "答えが返ってこなかったため、Gemma 4 E4B で聞き直しました")
+        #expect(LocalAI.retryNote(code: "memory_low", next: "Gemma 4 E4B") == "メモリが足りないため、Gemma 4 E4B で聞き直しました")
     }
 }

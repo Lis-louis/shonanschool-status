@@ -101,6 +101,10 @@ function aiView(h, i) {
   }
   if (h.note) body = `<div class="tiny">${icon('leaf')} ${esc(h.note)}</div>` + body;
   if (h.error) body += `<div class="err">${icon('triangle')}<span>${esc(h.error)}</span></div>`;
+  // 最後の答えが終わっていて失敗していなければ、文字を打たずに続けて聞けるボタン
+  if (i === A.history.length - 1 && h.done && h.content && !h.error && !A.busy) {
+    body += `<div class="followups">${(A.followUps ?? []).map((f, n) => `<button class="btn soft" data-act="followUp" data-n="${n}">${esc(f.label)}</button>`).join('')}</div>`;
+  }
   return `<div class="msg-ai" data-i="${i}">${meta}${body}</div>`;
 }
 
@@ -171,6 +175,7 @@ const actions = {
   settings: () => assist.act('openSettings'),
   clearTaskNote: () => { A.task = null; render(); },
   hideMoreModels: () => { hideMoreModels = true; render(); },
+  followUp: d => { const f = A.followUps?.[Number(d.n)]; if (f && !A.busy) assist.act('send', f.text); },
   copy: d => {
     const h = A.history[Number(d.i)];
     if (h?.content) assist.act('copyText', h.content);

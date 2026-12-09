@@ -5,9 +5,40 @@
 const AIMD = (() => {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  const SYMBOLS = {
+    times: '×', div: '÷', cdot: '·', pm: '±', le: '≤', leq: '≤', ge: '≥', geq: '≥', ne: '≠', neq: '≠',
+    approx: '≈', infty: '∞', pi: 'π', theta: 'θ', alpha: 'α', beta: 'β', gamma: 'γ', lambda: 'λ', mu: 'μ',
+    sigma: 'σ', omega: 'ω', Delta: 'Δ', Sigma: 'Σ', sum: 'Σ', int: '∫', to: '→', rightarrow: '→', Rightarrow: '⇒',
+    circ: '°', degree: '°', left: '', right: '',
+  };
+  const SUP = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', '+': '⁺', '-': '⁻', '=': '⁼', '(': '⁽', ')': '⁾' };
+  const SUB = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉', '+': '₊', '-': '₋', '=': '₌', '(': '₍', ')': '₎' };
+
+  /** 数式の中身を普通の文字にする（Mac 版 AnswerFormat.tex と同じ規則） */
+  function tex(input) {
+    let s = input;
+    const simple = t => /^[A-Za-z0-9.]+$/.test(t);
+    for (let i = 0; i < 3; i++) {
+      s = s.replace(/\\(?:text|mathrm|mathbf|operatorname)\{([^{}]*)\}/g, '$1')
+        .replace(/\\frac\{([^{}]*)\}\{([^{}]*)\}/g, (_, a, b) => [a, b].map(t => (simple(t) ? t : `(${t})`)).join('/'))
+        .replace(/\\sqrt\{([^{}]*)\}/g, (_, a) => (simple(a) ? `√${a}` : `√(${a})`));
+    }
+    s = s.replace(/([_^])(?:\{([^{}]*)\}|([0-9]))/g, (_, mark, braced, digit) => {
+      const body = braced ?? digit ?? '';
+      const table = mark === '^' ? SUP : SUB;
+      const chars = [...body];
+      return body && chars.every(c => table[c]) ? chars.map(c => table[c]).join('') : mark + body;
+    });
+    s = s.replace(/\\([A-Za-z]+)/g, (_, n) => SYMBOLS[n] ?? n).replace(/\\[,;:!]/g, ' ');
+    return s.replace(/[{}]/g, '');
+  }
+
+  /** AI が指示に反して書く数式（$…$・$$…$$・\(…\)）を、普通の文字にする（Mac 版 AnswerFormat.plainMath と同じ） */
+  const plainMath = s => String(s ?? '').replace(/\$\$(.+?)\$\$|\$(?=\S)([^$\n]{1,200}?)(?<=\S)\$|\\\((.+?)\\\)/g, (_, a, b, c) => tex(a ?? b ?? c ?? ''));
+
   /** 1 行の中の飾り（太字・コード）。esc 済みの文に使う */
   function inline(s) {
-    return s
+    return plainMath(s)
       .replace(/`([^`]+)`/g, '<code>$1</code>')
       .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>'); // 斜体（*x*）は、かけ算の「2*3*4」を壊すので扱わない
   }
@@ -58,12 +89,14 @@ const AIMD = (() => {
         if (rest.trim()) ans.push(`<p>${inline(esc(rest))}</p>`);
         continue;
       }
+      // 答えは、次の見出し・次の答え・次の問題の「**ポイント**」まで続く
+      if (ans && /^\s*\*\*ポイント\*\*/.test(raw)) closeAnswer();
       if (!hideAnswers && ANSWER.test(raw)) {
         closeList();
         push(`<p class="ansline"><b>答え</b>　${inline(esc(raw.replace(ANSWER, '')))}</p>`);
         continue;
       }
-      const ul = /^\s*[-*・]\s+(.*)$/.exec(raw), ol = /^\s*(\d+)[.)．]\s+(.*)$/.exec(raw);
+      const ul = /^\s*(?:[-*]\s+|・\s*)(\S.*)$/.exec(raw), ol = /^\s*(\d+)[.)．]\s+(.*)$/.exec(raw);
       if (ul || ol) {
         const kind = ul ? 'ul' : 'ol';
         if (list !== kind) { closeList(); push(`<${kind}>`); list = kind; }
@@ -84,7 +117,7 @@ const AIMD = (() => {
   /** 答えの数（「【答え】」の行） */
   const countAnswers = md => String(md ?? '').split(/\r?\n/).filter(l => ANSWER.test(l)).length;
 
-  return { esc, inline, render, countAnswers };
+  return { esc, inline, render, countAnswers, plainMath };
 })();
 
 if (typeof module !== 'undefined') module.exports = AIMD;
