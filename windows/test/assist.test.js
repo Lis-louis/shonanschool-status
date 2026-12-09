@@ -237,3 +237,19 @@ test('答えが空のまま終わった（途中でモデルを降ろされた�
   assert.equal(W.retryNote('empty_answer', 'Gemma 4 E4B'), '答えが返ってこなかったため、Gemma 4 E4B で聞き直しました');
   assert.equal(W.retryNote('memory_low', 'Gemma 4 E4B'), 'メモリが足りないため、Gemma 4 E4B で聞き直しました');
 });
+
+test('答えが空：途中で切れたときだけ聞き直す。考えるのに字数を使い切ったら、オフにするよう伝える', () => {
+  assert.equal(W.emptyAnswer(null).code, 'empty_answer');
+  assert.ok(W.isMemoryError(W.emptyAnswer(null)));
+  const long = W.emptyAnswer('length');
+  assert.equal(long.code, 'thinking_too_long');
+  assert.ok(!W.isMemoryError(long));
+  assert.match(long.message, /「よく考えてから答える」をオフ/);
+  assert.ok(!W.isMemoryError(W.emptyAnswer('stop')));
+});
+
+test('答えの表示：お金の $ とコードの中は数式にしない。番号は AI が書いたまま', () => {
+  assert.equal(MD.plainMath('定価は$5で、割引後は$4です'), '定価は$5で、割引後は$4です');
+  assert.equal(MD.render('`$x^2$` と $x^2$'), '<p><code>$x^2$</code> と x²</p>');
+  assert.match(MD.render('1. 式\n\n2. 割る'), /<ol><li>式<\/li><\/ol><ol start="2"><li>割る<\/li><\/ol>/);
+});

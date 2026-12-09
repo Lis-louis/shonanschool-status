@@ -34,7 +34,10 @@ const AIMD = (() => {
   }
 
   /** AI が指示に反して書く数式（$…$・$$…$$・\(…\)）を、普通の文字にする（Mac 版 AnswerFormat.plainMath と同じ） */
-  const plainMath = s => String(s ?? '').replace(/\$\$(.+?)\$\$|\$(?=\S)([^$\n]{1,200}?)(?<=\S)\$|\\\((.+?)\\\)/g, (_, a, b, c) => tex(a ?? b ?? c ?? ''));
+  // 日本語が入っていれば数式ではない（「$5で、割引後は$4」のようなお金の $ を消さない）。コード（`…`）の中は変えない
+  const JAPANESE = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}\u3000-\u303F\uFF01-\uFF60]/u;
+  const plainMath = s => String(s ?? '').replace(/(`[^`]*`)|\$\$(.+?)\$\$|\$(?=\S)([^$\n]{1,200}?)(?<=\S)\$|\\\((.+?)\\\)/g,
+    (all, code, a, b, c) => (code ? code : JAPANESE.test(a ?? b ?? c ?? '') ? all : tex(a ?? b ?? c ?? '')));
 
   /** 1 行の中の飾り（太字・コード）。esc 済みの文に使う */
   function inline(s) {
@@ -99,7 +102,13 @@ const AIMD = (() => {
       const ul = /^\s*(?:[-*]\s+|・\s*)(\S.*)$/.exec(raw), ol = /^\s*(\d+)[.)．]\s+(.*)$/.exec(raw);
       if (ul || ol) {
         const kind = ul ? 'ul' : 'ol';
-        if (list !== kind) { closeList(); push(`<${kind}>`); list = kind; }
+        if (list !== kind) {
+          closeList();
+          // 番号は AI が書いたまま（空行をはさんだ手順が 1. 1. 1. にならない）
+          const start = ol ? Number(ol[1]) : 1;
+          push(kind === 'ol' && start !== 1 ? `<ol start="${start}">` : `<${kind}>`);
+          list = kind;
+        }
         push(`<li>${inline(esc(ul ? ul[1] : ol[2]))}</li>`);
         continue;
       }

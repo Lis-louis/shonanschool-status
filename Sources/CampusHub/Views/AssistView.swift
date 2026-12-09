@@ -240,11 +240,11 @@ private struct AnswerBlocks: View {
                 case .answerLine(let t):
                     (Text("答え　").bold().foregroundStyle(p.accent) + Text(md(t))).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
-                case .list(let ordered, let items):
+                case .list(let ordered, let start, let items):
                     VStack(alignment: .leading, spacing: 3) {
                         ForEach(Array(items.enumerated()), id: \.offset) { n, item in
                             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Text(ordered ? "\(n + 1)." : "・").foregroundStyle(p.subtle).monospacedDigit()
+                                Text(ordered ? "\(start + n)." : "・").foregroundStyle(p.subtle).monospacedDigit()
                                 Text(md(item)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                             }
                         }
@@ -366,7 +366,7 @@ struct AISettingsCard: View {
         @Bindable var store = store
         let a = store.assist
         Card(title: "AI に聞く（lisorizon-MLX）", symbol: "sparkles") {
-            Toggle("AI に聞く を使う", isOn: $store.prefs.aiEnabled)
+            Toggle("AI に聞くを使う", isOn: $store.prefs.aiEnabled)
             Text("課題のわからない問題を、この Mac の中で動く AI（lisorizon-MLX）に聞けます。画面の範囲を囲むか、キャンパスハブのブラウザのページを読んで聞きます。送った画面や文は、この Mac の外には出ません。やりとりは保存せず、アプリを終了すると消えます。")
                 .font(.caption).foregroundStyle(p.subtle).fixedSize(horizontal: false, vertical: true)
             if store.prefs.aiEnabled {

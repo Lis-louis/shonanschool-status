@@ -75,10 +75,12 @@ import Testing
     }
 
     @Test func listsAndCodeAreShaped() {
-        #expect(AnswerFormat.blocks("- a\n- b\n1. c", explain: false) == [.list(ordered: false, items: ["a", "b"]), .list(ordered: true, items: ["c"])])
+        #expect(AnswerFormat.blocks("- a\n- b\n1. c", explain: false) == [.list(ordered: false, start: 1, items: ["a", "b"]), .list(ordered: true, start: 1, items: ["c"])])
         #expect(AnswerFormat.blocks("```\nx=1\n```", explain: false) == [.code("x=1")])
         #expect(AnswerFormat.blocks("```swift\nlet a = 1", explain: false) == [.code("let a = 1")])
-        #expect(AnswerFormat.blocks("・あ\n2) い", explain: false) == [.list(ordered: false, items: ["あ"]), .list(ordered: true, items: ["い"])])
+        #expect(AnswerFormat.blocks("・あ\n2) い", explain: false) == [.list(ordered: false, start: 1, items: ["あ"]), .list(ordered: true, start: 2, items: ["い"])])
+        // 空行をはさんだ手順も、AI が書いた番号のまま
+        #expect(AnswerFormat.blocks("1. 式\n\n2. 割る", explain: false) == [.list(ordered: true, start: 1, items: ["式"]), .list(ordered: true, start: 2, items: ["割る"])])
     }
 }
 
@@ -232,6 +234,11 @@ struct AssistMathTests {
         #expect(AnswerFormat.plainMath("$5 と $ 6") == "$5 と $ 6")
     }
 
+    @Test func moneyAndCodeAreNotMath() {
+        #expect(AnswerFormat.plainMath("定価は$5で、割引後は$4です") == "定価は$5で、割引後は$4です")
+        #expect(AnswerFormat.plainMath("`$x^2$` と $x^2$") == "`$x^2$` と x²")
+    }
+
     @Test func texInsideMathBecomesPlainText() {
         for (tex, plain) in AssistMathTests.cases { #expect(AnswerFormat.plainMath(tex) == plain) }
     }
@@ -256,5 +263,22 @@ struct AssistRetryTests {
         #expect(LocalAI.isMemoryError(code: "empty_answer", message: ""))
         #expect(LocalAI.retryNote(code: "empty_answer", next: "Gemma 4 E4B") == "答えが返ってこなかったため、Gemma 4 E4B で聞き直しました")
         #expect(LocalAI.retryNote(code: "memory_low", next: "Gemma 4 E4B") == "メモリが足りないため、Gemma 4 E4B で聞き直しました")
+    }
+}
+
+
+struct AssistEmptyAnswerTests {
+    @Test func emptyAnswerRetriesOnlyWhenStreamWasCut() {
+        #expect(LocalAI.emptyAnswer(finish: nil).code == "empty_answer")
+        #expect(LocalAI.isMemoryError(code: LocalAI.emptyAnswer(finish: nil).code, message: ""))
+        let long = LocalAI.emptyAnswer(finish: "length")
+        #expect(long.code == "thinking_too_long" && !LocalAI.isMemoryError(code: long.code, message: long.message))
+        #expect(long.message.contains("「よく考えてから答える」をオフ"))
+        #expect(!LocalAI.isMemoryError(code: LocalAI.emptyAnswer(finish: "stop").code, message: LocalAI.emptyAnswer(finish: "stop").message))
+    }
+
+    @Test func finishReasonIsRead() {
+        #expect(LocalAI.parseEvent(#"data: {"choices":[{"delta":{},"finish_reason":"length"}]}"#)?.finish == "length")
+        #expect(LocalAI.parseEvent(#"data: {"choices":[{"delta":{"content":"a"},"finish_reason":null}]}"#)?.finish == nil)
     }
 }

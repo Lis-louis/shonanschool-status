@@ -416,13 +416,13 @@ final class Assist {
                     history[idx].reasoning = ""
                     do {
                         let body = try LocalAI.chatBody(model: model, messages: messages, think: think)
-                        try await LocalAI.chat(body: body) { [weak self] c, r in
+                        let finish = try await LocalAI.chat(body: body) { [weak self] c, r in
                             guard let self, idx < self.history.count else { return }
                             self.history[idx].content += c
                             self.history[idx].reasoning += r
                         }
-                        // 途中でモデルを降ろされると、答えが空のまま終わる。軽いモデルで聞き直す
-                        if history[idx].content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { throw LocalAI.emptyAnswer }
+                        // 答えが空：途中で降ろされたなら軽いモデルで聞き直す（考えるのに字数を使い切ったなら、聞き直さずに伝える）
+                        if history[idx].content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { throw LocalAI.emptyAnswer(finish: finish) }
                         break
                     } catch {
                         let f = error as? LocalAI.Failure
