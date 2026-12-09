@@ -273,13 +273,14 @@ private struct APISettingsCard: View {
             ForEach(1...7, id: \.self) { n in
                 HStack {
                     Text("\(n) 限").frame(width: 44, alignment: .leading)
-                    TextField("09:00-10:30", text: Binding(
+                    // 空の欄に「09:00-10:30」と薄く出すと、どの時限もその時刻に見えるので「未設定」にする
+                    TextField("", text: Binding(
                         get: { store.prefs.periodTimes[String(n)] ?? "" },
                         set: { v in
                             let t = v.trimmingCharacters(in: .whitespaces)
                             if t.isEmpty { store.prefs.periodTimes.removeValue(forKey: String(n)) } else { store.prefs.periodTimes[String(n)] = t }
-                        }))
-                    .frame(width: 140)
+                        }), prompt: Text("未設定（例 09:00-10:30）"))
+                    .frame(width: 200)
                 }
             }
         }

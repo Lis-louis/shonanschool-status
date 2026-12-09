@@ -82,18 +82,19 @@ struct RootView: View {
                 Sidebar(compact: geo.size.width < 720)
                 ZStack(alignment: .bottom) {
                     DreamyBackground(skyPaused: store.introVisible)
-                    Group {
-                        switch store.selection {
-                        case .home: HomeView()
-                        case .calendar: CalendarPage()
-                        case .moodle: MoodlePage()
-                        case .campusSquare: CampusPage()
-                        case .settings: SettingsView()
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .safeAreaInset(edge: .top, spacing: 0) {
+                    // 更新の知らせは、ページの上に並べる（重ねると、スクロールした中身が知らせの下にもぐって隠れる）
+                    VStack(spacing: 0) {
                         if store.updater.showsBanner { UpdateBanner().padding(.horizontal, 16).padding(.top, 30) }
+                        Group {
+                            switch store.selection {
+                            case .home: HomeView()
+                            case .calendar: CalendarPage()
+                            case .moodle: MoodlePage()
+                            case .campusSquare: CampusPage()
+                            case .settings: SettingsView()
+                            }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     }
                     if let t = store.toast { Toast(text: t) { store.toast = nil } }
                 }
@@ -113,8 +114,12 @@ struct UpdateBanner: View {
             switch u.state {
             case .available(let v):
                 Image(systemName: "sparkles").foregroundStyle(p.accent)
-                Text("新しいバージョン \(v) が出ています（今は \(AppUpdater.currentVersion)）")
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("新しいバージョン \(v) が出ています").fontWeight(.semibold)
+                    Text("今は \(AppUpdater.currentVersion)").font(.caption).foregroundStyle(p.subtle)
+                }
+                .lineLimit(1).minimumScaleFactor(0.85)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Button { u.openInstaller(v) } label: { Label("インストーラーを開く", systemImage: "arrow.down.circle") }
                     .buttonStyle(PrimaryButtonStyle())
                 Button { u.openHowToUpdate() } label: { Label("自分で更新", systemImage: "terminal") }
