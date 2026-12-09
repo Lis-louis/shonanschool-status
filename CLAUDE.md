@@ -102,7 +102,6 @@ elease
 sisd\`）で確かめた：/S でもスタート メニューとデスクトップのショートカットを作る（/NS なら作らない）。
 - 入れたあと（キャンパスハブが入れたときだけ）、ショートカットが無ければ念のため作る（`WinX.ensureShortcuts`）。
 - **未確認**：0.8.1 で、まだ入っていない PC での「lisorizon-winX を入れて使えるようにする」（0.8.0 は友だちの PC で失敗）／「おすすめのモデルを入れる」／「このページから」を Moodle の小テストで／解き方モードの画面での見た目／Google フォームの実物で答えの正しさ。
-- **バグチェック未確認（2026-12-08）**：Mac 版の AI に聞く（0.9.0）は、まだバグチェックをしていない。Mac で確認する。
 - **Mac 版（lisorizon-MLX・0.9.0）**：Windows 版と同じモード・同じ指示・同じ 3 段とメモリの選び方。**指示の文を変えるときは両方**（`assist-prompts.js` ⇔ `Services/AssistPrompts.swift`。文が同じことは node で確かめた）。
   - 作り：`Services/LocalAI.swift`（winx.js にあたる：`tiers`・`tiersFor`・`modelOrder`・`isMemoryError`・`modelsOnDisk`・`start`・`pull`・`chat`・`install`）、`Services/AssistPrompts.swift`（指示と `AnswerFormat`＝【答え】を折りたたむ）、
     `Store/Assist.swift`（assist.js にあたる。窓は NSWindow＋NSHostingView、近道は Carbon の `RegisterEventHotKey` で ⌃⇧Space）、`Views/AssistView.swift`（窓・`AISetupBox`・設定の `AISettingsCard`）。試験は `Tests/CampusHubTests/AssistTests.swift`。
@@ -111,7 +110,15 @@ sisd\`）で確かめた：/S でもスタート メニューとデスクトッ�
   - モデルの ID はフォルダ名（`gemma-4-e2b-it-4bit`・`gemma-4-e4b-it-4bit`・`gemma-4-12B-it-4bit`、取るのは `mlx-community/…`）。need（3.7／5.7／11.6 GB）は**推定**（MLX の README に表が無いため、重さ＋会話の分）。空きメモリは vm_statistics の free＋inactive＋purgeable＋speculative。
   - 画面から：macOS の `screencapture -i`（範囲を選ぶ）で撮る。画面収録の許可が無ければ `CGRequestScreenCaptureAccess` を出して、許可の場所を案内する。このページから：`callAsyncJavaScript` で Windows 版と同じ `pageScript`、文が 200 字未満なら `takeSnapshot`。
   - Swift の toolchain がこの Windows の PC に無いため、`.github/workflows/check-mac.yml`（Swift を変えた push で `swift build`・`swift test`、エラーは注釈に出す）で確かめた（a53128c で合格）。
-  - **未確認（Mac の実機）**：画面すべて（設定のカード・窓・サイドバーの「AI に聞く」・ブラウザの ✨）／lisorizon-MLX を入れる・起こす・モデルを取る／⌃⇧Space と画面収録の許可の流れ／答えのストリームと「答えを見る」／メモリが足りないときの聞き直し。
+  - 2026-12-09 に Mac の実機（M6・24 GB・lisorizon-MLX 0.6.0）で確認：AI の窓／⌘V で貼った画像で聞く／解き方の答えのストリーム・「答えを見る」・箇条書き／続けて聞くボタンが出る／12B が memory_low で E4B に聞き直す。
+  - **未確認（Mac の実機）**：設定のカード・サイドバーの「AI に聞く」・ブラウザの ✨／lisorizon-MLX を入れる（まだ入っていない Mac で）・モデルを取る／⌃⇧Space と画面収録の許可の流れ／窓に画像をドラッグ／続けて聞くボタンを押したあと／答えが空で終わったときの聞き直し（`empty_answer`）の画面。
+- **使いやすさ（2026-12-09・両方の版）**：
+  - 答えの下に「もっとくわしく」「ヒントだけ」「別の解き方」（`AssistPrompts.followUps` ⇔ `assist-prompts.js` の `FOLLOW_UPS`。文が同じことは node の試験で確かめる）。
+  - 解き方の答えは、次の見出し・次の「**ポイント**」・次の【答え】まで隠す（前は【答え】の行だけで、続きの行が見えていた）。箇条書き・コードも整える。Mac `AnswerFormat.blocks` ⇔ `aimd.js`。
+  - 実機の Gemma 4 は指示に反して `$x$`・`\text{H}_2` などを書くので、表示で普通の文字にする（`plainMath`・`tex`。両方で同じ例の試験）。
+  - 答えが空のまま終わった（途中でモデルを降ろされた）ときも、軽いモデルで聞き直す（code `empty_answer`、`retryNote`）。実機で 12B が途中で降ろされて「答えが返ってきませんでした」で止まっていた。
+  - Mac だけ：⌘V で貼った画像・窓に落とした画像で聞く（`Assist.askImage`・`pastedImage`）、待ち時間「モデルを読み込んでいます…（N 秒）」（`AssistEntry.waitingText`）、「表示」メニューの「AI に聞く」（⌘⇧A）。
+  - この Mac には Node が無いので、Windows の試験は公式の Node（LTS）を一時的な場所に置いて `node --test` した。
 
 ## Mac で確認が必要な変更（Windows 上で書いたもの）
 
