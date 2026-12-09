@@ -271,6 +271,7 @@ private struct AnswerBlocks: View {
 
     /// **太字** などだけを読む（リンクは開かない）
     private func md(_ s: String) -> AttributedString {
+        let s = AnswerFormat.plainMath(s)
         var a = (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
         for r in a.runs where r.link != nil { a[r.range].link = nil }
         return a

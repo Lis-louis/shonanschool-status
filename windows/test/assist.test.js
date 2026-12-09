@@ -210,3 +210,8 @@ test('続けて聞くボタン：3 つの文。Mac 版（AssistPrompts.swift）�
   const swift = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../Sources/CampusHub/Services/AssistPrompts.swift'), 'utf8');
   for (const f of P.FOLLOW_UPS) assert.ok(swift.includes(`(label: "${f.label}", text: "${f.text}")`), f.label);
 });
+
+test('答えの表示：$x$ のような数式の印は外す', () => {
+  assert.equal(MD.render('文字（$x$）と $2x+3=11$'), '<p>文字（x）と 2x+3=11</p>');
+  assert.equal(MD.render('$5 と $ 6'), '<p>$5 と $ 6</p>');
+});

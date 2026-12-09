@@ -8,6 +8,7 @@ const AIMD = (() => {
   /** 1 行の中の飾り（太字・コード）。esc 済みの文に使う */
   function inline(s) {
     return s
+      .replace(/\$(?=\S)([^$\n]{1,120}?)(?<=\S)\$/g, '$1') // AI が書く「$x$」の印は外す（Mac 版 AnswerFormat.plainMath と同じ）
       .replace(/`([^`]+)`/g, '<code>$1</code>')
       .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>'); // 斜体（*x*）は、かけ算の「2*3*4」を壊すので扱わない
   }

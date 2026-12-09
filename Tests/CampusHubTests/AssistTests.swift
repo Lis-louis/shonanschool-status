@@ -214,3 +214,10 @@ struct AssistWaitingTests {
         #expect(e.waitingText(seconds: 5) == "考えています…（3 字・5 秒）")
     }
 }
+
+struct AssistMathTests {
+    @Test func dollarMathMarksAreRemoved() {
+        #expect(AnswerFormat.plainMath("文字（$x$）と $2x+3=11$") == "文字（x）と 2x+3=11")
+        #expect(AnswerFormat.plainMath("$5 と $ 6") == "$5 と $ 6")
+    }
+}

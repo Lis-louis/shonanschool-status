@@ -176,6 +176,11 @@ enum AnswerFormat {
         case code(String)
     }
 
+    /// AI が指示に反して書く「$x$」の印を外す（数式はそのまま普通の文字で見せる。Windows 版 aimd.js と同じ）
+    static func plainMath(_ s: String) -> String {
+        s.replacingOccurrences(of: #"\$(?=\S)([^$\n]{1,120}?)(?<=\S)\$"#, with: "$1", options: .regularExpression)
+    }
+
     static let answerMark = "^\\s*\\**【答え】\\**\\s*[:：]?\\s*"
 
     /// AI の答え（Markdown の一部）を、表示のかたまりにする。Windows 版 renderer/aimd.js と同じ規則
