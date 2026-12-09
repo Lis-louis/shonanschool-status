@@ -236,6 +236,7 @@ enum AnswerFormat {
         var list: (ordered: Bool, items: [String])?
         var code: [String]?
         var answer: [String]?
+        var answerCode = false
         func flushPara() {
             if !para.isEmpty { out.append(.text(para.joined(separator: "\n"))); para = [] }
         }
@@ -249,6 +250,7 @@ enum AnswerFormat {
             while a.first?.trimmingCharacters(in: .whitespaces).isEmpty == true { a.removeFirst() }
             out.append(.answer(a.isEmpty ? "（答えの行が空でした）" : a.joined(separator: "\n")))
             answer = nil
+            answerCode = false
         }
         func match(_ s: String, _ re: String) -> String? {
             guard let r = s.range(of: re, options: .regularExpression) else { return nil }
@@ -257,6 +259,12 @@ enum AnswerFormat {
 
         for raw in content.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n") {
             let line = raw.trimmingCharacters(in: .whitespaces)
+            // 答えの中のコード：中の「# …」などを見出しと取り違えない（Windows 版はコードの判定が先）
+            if answer != nil, answerCode || line.hasPrefix("```") {
+                if line.hasPrefix("```") { answerCode.toggle() }
+                answer!.append(raw)
+                continue
+            }
             if code != nil {
                 if line.hasPrefix("```") { out.append(.code(code!.joined(separator: "\n"))); code = nil } else { code!.append(raw) }
                 continue

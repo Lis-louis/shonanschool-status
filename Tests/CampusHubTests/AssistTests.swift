@@ -69,6 +69,11 @@ import Testing
         #expect(c == [.answer("- A\n- B"), .text("**ポイント**：x")])
     }
 
+    @Test func codeInsideAnswerStaysHidden() {
+        let b = AnswerFormat.blocks("【答え】\n```python\n# 合計\nprint(1)\n```\n### 問2", explain: true)
+        #expect(b == [.answer("```python\n# 合計\nprint(1)\n```"), .heading("問2")])
+    }
+
     @Test func listsAndCodeAreShaped() {
         #expect(AnswerFormat.blocks("- a\n- b\n1. c", explain: false) == [.list(ordered: false, items: ["a", "b"]), .list(ordered: true, items: ["c"])])
         #expect(AnswerFormat.blocks("```\nx=1\n```", explain: false) == [.code("x=1")])
@@ -184,6 +189,12 @@ struct AssistImageTests {
         let rep = try #require(NSBitmapImageRep(data: data))
         #expect(rep.pixelsWide == 1600 && rep.pixelsHigh == 400)
         #expect(p.thumb != nil)
+    }
+
+    @Test func imageNotSentKeepsDraft() {
+        // 送れないとき（ここでは設定が無い＝オフ）は false。呼ぶ側は書きかけの質問を消さない
+        let a = Assist()
+        #expect(a.askImage(NSImage(size: NSSize(width: 10, height: 10)), text: "問1") == false)
     }
 }
 

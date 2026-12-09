@@ -70,13 +70,13 @@ struct AssistView: View {
         if pr.canLoadObject(ofClass: NSImage.self) {
             _ = pr.loadObject(ofClass: NSImage.self) { obj, _ in
                 guard let img = obj as? NSImage else { return }
-                Task { @MainActor in a.askImage(img, text: a.draft); a.draft = "" }
+                Task { @MainActor in if a.askImage(img, text: a.draft) { a.draft = "" } }
             }
             return true
         }
         _ = pr.loadObject(ofClass: NSURL.self) { obj, _ in
             guard let u = obj as? URL, let img = NSImage(contentsOf: u) else { return }
-            Task { @MainActor in a.askImage(img, text: a.draft); a.draft = "" }
+            Task { @MainActor in if a.askImage(img, text: a.draft) { a.draft = "" } }
         }
         return true
     }

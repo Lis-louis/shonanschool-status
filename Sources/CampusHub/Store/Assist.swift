@@ -215,9 +215,9 @@ final class Assist {
                 guard e.windowNumber == windowID, e.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
                       e.charactersIgnoringModifiers == "v" else { return e }
                 let used = MainActor.assumeIsolated { () -> Bool in
-                    guard let self, let img = Self.pastedImage() else { return false }
-                    self.askImage(img, text: self.draft)
-                    self.draft = ""
+                    // 答えを待っているあいだは、ふつうの貼り付けに任せる
+                    guard let self, !self.busy, let img = Self.pastedImage() else { return false }
+                    if self.askImage(img, text: self.draft) { self.draft = "" }
                     return true
                 }
                 return used ? nil : e
@@ -264,13 +264,15 @@ final class Assist {
         return ("data:image/jpeg;base64," + full.base64EncodedString(), jpeg(cg, maxSide: 360, quality: 0.8))
     }
 
-    /// 貼り付けた・窓に落とした画像で聞く
-    func askImage(_ img: NSImage, text: String = "") {
-        guard enabled, !busy else { return }
-        guard installed || running else { open(); return }
-        guard let p = Self.imagePayload(img) else { fail(text, "画像を読めませんでした。別の形（PNG・JPEG）で試してください。"); return }
+    /// 貼り付けた・窓に落とした画像で聞く。聞いたら true（呼ぶ側は、そのときだけ書きかけの質問を消す）
+    @discardableResult
+    func askImage(_ img: NSImage, text: String = "") -> Bool {
+        guard enabled, !busy else { return false }
+        guard installed || running else { open(); return false }
+        guard let p = Self.imagePayload(img) else { fail(text, "画像を読めませんでした。別の形（PNG・JPEG）で試してください。"); return false }
         open()
         send(AssistTurn(text: text, image: p.image), thumb: p.thumb)
+        return true
     }
 
     /// クリップボードの画像（Finder でコピーした画像ファイルも）。文字のときは、ふつうに貼るので nil
