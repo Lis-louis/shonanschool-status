@@ -110,4 +110,11 @@ function guessCourse(page, courses) {
   return null;
 }
 
-module.exports = { MODES, SYSTEM, DEFAULT_QUESTION, MAX_PAGE_CHARS, normMode, courseLine, clipPage, userContent, buildMessages, guessCourse };
+/** 答えのあとに出す「続けて聞く」ボタン（Mac 版 AssistPrompts.followUps と同じ文） */
+const FOLLOW_UPS = [
+  { label: 'もっとくわしく', text: '今の答えを、もっとくわしく、順を追って説明してください。' },
+  { label: 'ヒントだけ', text: '答えは言わずに、自分で解くためのヒントだけを教えてください。' },
+  { label: '別の解き方', text: '今とは別の考え方・解き方で説明してください。' },
+];
+
+module.exports = { FOLLOW_UPS, MODES, SYSTEM, DEFAULT_QUESTION, MAX_PAGE_CHARS, normMode, courseLine, clipPage, userContent, buildMessages, guessCourse };

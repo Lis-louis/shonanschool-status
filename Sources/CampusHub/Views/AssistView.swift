@@ -36,7 +36,7 @@ struct AssistView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
                         if a.history.isEmpty { intro }
-                        ForEach(a.history) { EntryView(entry: $0) }
+                        ForEach(a.history) { EntryView(entry: $0, isLast: $0.id == a.history.last?.id) }
                         Color.clear.frame(height: 1).id("end")
                     }
                     .padding(12)
@@ -148,8 +148,10 @@ struct AssistView: View {
 
 /// やりとりの 1 つ
 private struct EntryView: View {
+    @Environment(AppStore.self) private var store
     @Environment(\.palette) private var p
     var entry: AssistEntry
+    var isLast = false
 
     var body: some View {
         switch entry.role {
@@ -201,6 +203,16 @@ private struct EntryView: View {
                 }
             }
             AnswerBlocks(blocks: AnswerFormat.blocks(entry.content, explain: entry.mode == .explain), streaming: !entry.done)
+            // 最後の答えが終わっていて失敗していなければ、文字を打たずに続けて聞けるボタン
+            if isLast, entry.done, !entry.content.isEmpty, entry.error == nil, !store.assist.busy {
+                HStack(spacing: 6) {
+                    ForEach(AssistPrompts.followUps, id: \.label) { f in
+                        Button(f.label) { store.assist.send(AssistTurn(text: f.text)) }
+                            .buttonStyle(SoftButtonStyle()).controlSize(.small)
+                    }
+                }
+                .padding(.top, 2)
+            }
             if let e = entry.error {
                 Label(e, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(p.alert)
                     .fixedSize(horizontal: false, vertical: true)

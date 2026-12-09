@@ -56,6 +56,13 @@ struct AssistEntry: Sendable, Identifiable {
 enum AssistPrompts {
     static let maxPageChars = 15000
 
+    /// 答えのあとに出す「続けて聞く」ボタン（Windows 版 FOLLOW_UPS と同じ文）
+    static let followUps: [(label: String, text: String)] = [
+        (label: "もっとくわしく", text: "今の答えを、もっとくわしく、順を追って説明してください。"),
+        (label: "ヒントだけ", text: "答えは言わずに、自分で解くためのヒントだけを教えてください。"),
+        (label: "別の解き方", text: "今とは別の考え方・解き方で説明してください。"),
+    ]
+
     static let common = [
         "- 読み取れない・情報が足りない問題は、そう書く。推測で埋めない。",
         "- 日本語で答える。数式は LaTeX を使わず、普通の文字で書く（例：x^2 + 3x = 0、√2、∫ f(x) dx）。",

@@ -77,7 +77,7 @@ class Assist {
       history: this.history.map(h => (h.role === 'user'
         ? { role: 'user', text: h.text, thumb: h.thumb ?? null, page: h.page ? { title: h.page.title, host: h.page.host, chars: h.page.text.length, selected: !!h.page.selected } : null, course: h.course ?? null }
         : { role: 'assistant', content: h.content, reasoning: h.reasoning.length, error: h.error ?? null, done: !!h.done, mode: h.mode, model: h.model ?? null, note: h.note ?? null })),
-      busy: this.busy,
+      busy: this.busy, followUps: Prompts.FOLLOW_UPS,
     };
   }
 

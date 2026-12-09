@@ -204,3 +204,9 @@ test('lisorizon-winX が止まっていても、入っているモデルをフ�
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('続けて聞くボタン：3 つの文。Mac 版（AssistPrompts.swift）と同じ文', () => {
+  assert.deepEqual(P.FOLLOW_UPS.map(f => f.label), ['もっとくわしく', 'ヒントだけ', '別の解き方']);
+  const swift = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../Sources/CampusHub/Services/AssistPrompts.swift'), 'utf8');
+  for (const f of P.FOLLOW_UPS) assert.ok(swift.includes(`(label: "${f.label}", text: "${f.text}")`), f.label);
+});
