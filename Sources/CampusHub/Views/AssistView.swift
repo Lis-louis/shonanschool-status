@@ -240,11 +240,11 @@ private struct AnswerBlocks: View {
                 case .answerLine(let t):
                     (Text("答え　").bold().foregroundStyle(p.accent) + Text(md(t))).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
-                case .list(let ordered, let items):
+                case .list(let ordered, let start, let items):
                     VStack(alignment: .leading, spacing: 3) {
                         ForEach(Array(items.enumerated()), id: \.offset) { n, item in
                             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Text(ordered ? "\(n + 1)." : "・").foregroundStyle(p.subtle).monospacedDigit()
+                                Text(ordered ? "\(start + n)." : "・").foregroundStyle(p.subtle).monospacedDigit()
                                 Text(md(item)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                             }
                         }

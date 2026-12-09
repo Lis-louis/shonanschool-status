@@ -11,7 +11,6 @@ const Prompts = require('./assist-prompts');
 
 const SHORTCUT = 'Control+Shift+Space';
 const SHORTCUT_LABEL = 'Ctrl+Shift+Space';
-const EMPTY_ANSWER = 'AI から答えが返ってきませんでした。もう一度聞くか、「よく考えてから答える」を切り替えてみてください';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 /** アプリ内ブラウザのページから、問題を読むための文を取り出す（選んだ部分があれば、それだけ） */
@@ -413,7 +412,7 @@ class Assist {
         answer.reasoning = '';
         this.emit();
         try {
-          await WinX.chat({ model, messages, think: !!this.store.prefs.aiThink }, {
+          const finish = await WinX.chat({ model, messages, think: !!this.store.prefs.aiThink }, {
             signal: this.abort.signal,
             onDelta: d => {
               answer.content += d.content;
@@ -421,8 +420,8 @@ class Assist {
               if (Date.now() - last > 80) { last = Date.now(); this.emit(); }
             },
           });
-          // 途中でモデルを降ろされると、答えが空のまま終わる。軽いモデルで聞き直す
-          if (!answer.content.trim()) throw Object.assign(new Error(EMPTY_ANSWER), { code: 'empty_answer' });
+          // 答えが空：途中で降ろされたなら軽いモデルで聞き直す（考えるのに字数を使い切ったなら、聞き直さずに伝える）
+          if (!answer.content.trim()) throw WinX.emptyAnswer(finish);
           break;
         } catch (e) {
           const next = order[i + 1];

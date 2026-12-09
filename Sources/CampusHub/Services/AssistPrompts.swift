@@ -172,14 +172,22 @@ enum AnswerFormat {
         case answer(String)
         /// 答えだけモードの「【答え】…」の行
         case answerLine(String)
-        case list(ordered: Bool, items: [String])
+        /// start：番号の始まり（AI が書いた番号のまま。空行をはさんでも 1. 1. 1. にならない）
+        case list(ordered: Bool, start: Int, items: [String])
         case code(String)
     }
 
     /// AI が指示に反して書く数式（$…$・$$…$$・\(…\)）を、普通の文字にする（Windows 版 aimd.js の plainMath と同じ規則）
+    /// 日本語が入っていれば数式ではない（「$5で、割引後は$4」のようなお金の $ を消さない）。コード（`…`）の中は変えない
     static func plainMath(_ s: String) -> String {
-        replace(s, #"\$\$(.+?)\$\$|\$(?=\S)([^$\n]{1,200}?)(?<=\S)\$|\\\((.+?)\\\)"#) { g in tex(g[1] ?? g[2] ?? g[3] ?? "") }
+        replace(s, #"(`[^`]*`)|\$\$(.+?)\$\$|\$(?=\S)([^$\n]{1,200}?)(?<=\S)\$|\\\((.+?)\\\)"#) { g in
+            if let code = g[1] { return code }
+            let body = g[2] ?? g[3] ?? g[4] ?? ""
+            return body.range(of: japanese, options: .regularExpression) != nil ? (g[0] ?? "") : tex(body)
+        }
     }
+
+    static let japanese = "[\\p{Hiragana}\\p{Katakana}\\p{Han}\u{3000}-\u{303F}\u{FF01}-\u{FF60}]"
 
     static let texSymbols: [String: String] = [
         "times": "×", "div": "÷", "cdot": "·", "pm": "±", "le": "≤", "leq": "≤", "ge": "≥", "geq": "≥", "ne": "≠", "neq": "≠",
@@ -233,7 +241,7 @@ enum AnswerFormat {
     static func blocks(_ content: String, explain: Bool) -> [Block] {
         var out: [Block] = []
         var para: [String] = []
-        var list: (ordered: Bool, items: [String])?
+        var list: (ordered: Bool, start: Int, items: [String])?
         var code: [String]?
         var answer: [String]?
         var answerCode = false
@@ -241,7 +249,7 @@ enum AnswerFormat {
             if !para.isEmpty { out.append(.text(para.joined(separator: "\n"))); para = [] }
         }
         func flushList() {
-            if let l = list { out.append(.list(ordered: l.ordered, items: l.items)); list = nil }
+            if let l = list { out.append(.list(ordered: l.ordered, start: l.start, items: l.items)); list = nil }
         }
         func flush() { flushPara(); flushList() }
         func closeAnswer() {
@@ -286,7 +294,8 @@ enum AnswerFormat {
             if let item = ul ?? ol, !item.isEmpty {
                 flushPara()
                 let ordered = ul == nil
-                if list?.ordered != ordered { flushList(); list = (ordered, []) }
+                let number = ordered ? Int(line.prefix(while: \.isNumber)) ?? 1 : 1
+                if list?.ordered != ordered { flushList(); list = (ordered, number, []) }
                 list!.items.append(item)
                 continue
             }

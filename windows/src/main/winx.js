@@ -262,17 +262,31 @@ async function chat({ model, messages, think = true, maxTokens = 4096 }, { signa
   });
   if (!r.ok) throw await apiError(r);
   const dec = new TextDecoder();
-  let rest = '';
+  let rest = '', finish = null;
   for await (const chunk of r.body) {
     const f = feedSSE(rest, dec.decode(chunk, { stream: true }));
     rest = f.rest;
     for (const ev of f.events) {
       if (ev.error) throw Object.assign(new Error(errorText(ev.error.code, ev.error.message)), { code: ev.error.code });
       const d = ev.choices?.[0]?.delta ?? {};
+      if (ev.choices?.[0]?.finish_reason) finish = ev.choices[0].finish_reason;
       if (d.content || d.reasoning_content) onDelta({ content: d.content ?? '', reasoning: d.reasoning_content ?? '' });
     }
     if (f.done) break;
   }
+  return finish;
+}
+
+/**
+ * 答えが空で終わったときの失敗。finish：最後に届いた finish_reason（Mac 版 LocalAI.emptyAnswer と同じ）。
+ * 終わりの印が無い（途中で切れた・降ろされた）ときだけ empty_answer（軽いモデルで聞き直す）。
+ * 考えるのに字数を使い切った（length）ときは聞き直さず、「よく考えてから答える」をオフにするよう伝える
+ */
+function emptyAnswer(finish) {
+  const [code, message] = finish == null ? ['empty_answer', 'AI から答えが返ってきませんでした。もう一度聞いてください']
+    : finish === 'length' ? ['thinking_too_long', '考えるのに字数を使い切って、答えまで届きませんでした。「よく考えてから答える」をオフにして、もう一度聞いてください']
+      : ['empty_stop', 'AI から答えが返ってきませんでした。もう一度聞くか、「よく考えてから答える」を切り替えてみてください'];
+  return Object.assign(new Error(message), { code });
 }
 
 // MARK: - インストール
@@ -353,6 +367,6 @@ function ensureShortcuts(exe, { desktop, writeLink }) {
 
 module.exports = {
   ensureShortcuts, parseInstallLocation, forgetInstallDir,
-  REPO, RELEASES_PAGE, DEFAULT_PORT, port, exePath, status, start, openApp, TIERS, tiersFor, tierPlan, modelOrder, modelsOnDisk, tierTitle, isMemoryError, retryNote, pull,
+  REPO, RELEASES_PAGE, DEFAULT_PORT, port, exePath, status, start, openApp, TIERS, tiersFor, tierPlan, modelOrder, modelsOnDisk, tierTitle, isMemoryError, retryNote, emptyAnswer, pull,
   errorText, feedSSE, chat, pickInstaller, install,
 };

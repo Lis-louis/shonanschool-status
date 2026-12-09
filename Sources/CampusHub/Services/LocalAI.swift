@@ -100,7 +100,16 @@ enum LocalAI {
     }
 
     /// 答えが空のまま終わったとき（途中でモデルを降ろされたなど）。軽いモデルで聞き直す
-    static let emptyAnswer = Failure(message: "AI から答えが返ってきませんでした。もう一度聞くか、「よく考えてから答える」を切り替えてみてください", code: "empty_answer")
+    /// 答えが空で終わったときの失敗。finish：最後に届いた finish_reason。
+    /// 終わりの印が無い（途中で切れた・降ろされた）ときだけ empty_answer（軽いモデルで聞き直す）。
+    /// 考えるのに字数を使い切った（length）ときは聞き直さず、「よく考えてから答える」をオフにするよう伝える（Windows 版 emptyAnswer と同じ）
+    static func emptyAnswer(finish: String?) -> Failure {
+        switch finish {
+        case nil: Failure(message: "AI から答えが返ってきませんでした。もう一度聞いてください", code: "empty_answer")
+        case "length": Failure(message: "考えるのに字数を使い切って、答えまで届きませんでした。「よく考えてから答える」をオフにして、もう一度聞いてください", code: "thinking_too_long")
+        default: Failure(message: "AI から答えが返ってきませんでした。もう一度聞くか、「よく考えてから答える」を切り替えてみてください", code: "empty_stop")
+        }
+    }
 
     /// 軽いモデルで聞き直したときに、答えの上に出す一言（Windows 版 retryNote と同じ）
     static func retryNote(code: String?, next: String) -> String {
@@ -258,22 +267,23 @@ enum LocalAI {
     }
 
     /// text/event-stream の 1 行（data: …）を読む。終わりなら done
-    static func parseEvent(_ line: String) -> (content: String, reasoning: String, error: Failure?, done: Bool)? {
+    static func parseEvent(_ line: String) -> (content: String, reasoning: String, error: Failure?, done: Bool, finish: String?)? {
         guard line.hasPrefix("data:") else { return nil }
         let d = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
-        if d == "[DONE]" { return ("", "", nil, true) }
+        if d == "[DONE]" { return ("", "", nil, true, nil) }
         guard let o = (try? JSONSerialization.jsonObject(with: Data(d.utf8))) as? [String: Any] else { return nil }
         if let e = o["error"] as? [String: Any] {
             let code = e["code"] as? String
-            return ("", "", Failure(message: errorText(code: code, message: e["message"] as? String, retryAfter: nil), code: code), false)
+            return ("", "", Failure(message: errorText(code: code, message: e["message"] as? String, retryAfter: nil), code: code), false, nil)
         }
-        let delta = ((o["choices"] as? [[String: Any]])?.first?["delta"] as? [String: Any]) ?? [:]
-        return (delta["content"] as? String ?? "", delta["reasoning_content"] as? String ?? "", nil, false)
+        let choice = (o["choices"] as? [[String: Any]])?.first
+        let delta = (choice?["delta"] as? [String: Any]) ?? [:]
+        return (delta["content"] as? String ?? "", delta["reasoning_content"] as? String ?? "", nil, false, choice?["finish_reason"] as? String)
     }
 
-    /// 聞く。onDelta(本文, 考えた過程) に少しずつ渡す。body は API に送る JSON
-    @MainActor
-    static func chat(body: Data, onDelta: (String, String) -> Void) async throws {
+    /// 聞く。onDelta(本文, 考えた過程) に少しずつ渡す。body は API に送る JSON。最後に届いた finish_reason を返す（無ければ nil）
+    @MainActor @discardableResult
+    static func chat(body: Data, onDelta: (String, String) -> Void) async throws -> String? {
         var req = URLRequest(url: url("/v1/chat/completions"))
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -286,13 +296,16 @@ enum LocalAI {
             for try await b in bytes { data.append(b); if data.count > 65536 { break } }
             throw failure(status: http?.statusCode ?? 0, body: data, retryHeader: http?.value(forHTTPHeaderField: "Retry-After"))
         }
+        var finish: String?
         for try await line in bytes.lines {
             try Task.checkCancellation()
             guard let ev = parseEvent(line) else { continue }
             if let e = ev.error { throw e }
             if ev.done { break }
+            if let f = ev.finish { finish = f }
             if !ev.content.isEmpty || !ev.reasoning.isEmpty { onDelta(ev.content, ev.reasoning) }
         }
+        return finish
     }
 
     /// 送る JSON（Windows 版 winx.js の chat と同じ項目）
