@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import CampusHub
@@ -168,5 +169,36 @@ import Testing
         #expect(old.aiEnabled)
         #expect(old.aiMode == "answer")
         #expect(!old.showIntro)
+    }
+}
+
+@MainActor
+struct AssistImageTests {
+    @Test func pastedImageIsSentAsJPEGUpTo1600() throws {
+        let ctx = try #require(CGContext(data: nil, width: 3200, height: 800, bitsPerComponent: 8, bytesPerRow: 0,
+                                         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let img = NSImage(cgImage: try #require(ctx.makeImage()), size: NSSize(width: 3200, height: 800))
+        let p = try #require(Assist.imagePayload(img))
+        #expect(p.image.hasPrefix("data:image/jpeg;base64,"))
+        let data = try #require(Data(base64Encoded: String(p.image.dropFirst("data:image/jpeg;base64,".count))))
+        let rep = try #require(NSBitmapImageRep(data: data))
+        #expect(rep.pixelsWide == 1600 && rep.pixelsHigh == 400)
+        #expect(p.thumb != nil)
+    }
+}
+
+@MainActor
+struct AssistPasteTests {
+    @Test func textIsPastedAsTextButImageIsAsked() throws {
+        let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
+        pb.clearContents(); pb.setString("問1", forType: .string)
+        #expect(Assist.pastedImage(pb) == nil)
+        let ctx = try #require(CGContext(data: nil, width: 10, height: 10, bitsPerComponent: 8, bytesPerRow: 0,
+                                         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let cg = try #require(ctx.makeImage())
+        let png = try #require(NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]))
+        pb.clearContents(); pb.setData(png, forType: .png)
+        #expect(Assist.pastedImage(pb) != nil)
     }
 }

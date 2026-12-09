@@ -5,7 +5,7 @@ import SwiftUI
 struct AssistView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.colorScheme) private var scheme
-    @State private var text = ""
+    @State private var dropping = false
 
     var body: some View {
         @Bindable var store = store
@@ -52,6 +52,33 @@ struct AssistView: View {
         .background(p.background)
         .font(.system(.body, design: .rounded))
         .frame(minWidth: 340, minHeight: 420)
+        .overlay {
+            if dropping {
+                RoundedRectangle(cornerRadius: 16).strokeBorder(p.accent, style: StrokeStyle(lineWidth: 3, dash: [8, 6]))
+                    .background(p.background.opacity(0.85), in: RoundedRectangle(cornerRadius: 16))
+                    .overlay { Label("ここに画像を落とすと聞けます", systemImage: "photo.badge.plus").font(.system(.title3, design: .rounded).weight(.semibold)) }
+                    .padding(8).allowsHitTesting(false)
+            }
+        }
+        .onDrop(of: [.image, .fileURL], isTargeted: $dropping, perform: drop)
+    }
+
+    /// 窓に落とした画像（画像ファイル・ブラウザの画像）で聞く
+    private func drop(_ providers: [NSItemProvider]) -> Bool {
+        guard let pr = providers.first else { return false }
+        let a = store.assist
+        if pr.canLoadObject(ofClass: NSImage.self) {
+            _ = pr.loadObject(ofClass: NSImage.self) { obj, _ in
+                guard let img = obj as? NSImage else { return }
+                Task { @MainActor in a.askImage(img, text: a.draft); a.draft = "" }
+            }
+            return true
+        }
+        _ = pr.loadObject(ofClass: NSURL.self) { obj, _ in
+            guard let u = obj as? URL, let img = NSImage(contentsOf: u) else { return }
+            Task { @MainActor in a.askImage(img, text: a.draft); a.draft = "" }
+        }
+        return true
     }
 
     private var courses: [Course] {
@@ -62,6 +89,7 @@ struct AssistView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("わからない問題を、この Mac の中の AI に聞けます。").font(.system(.callout, design: .rounded).weight(.semibold))
             Text("・「画面から」：問題のところを囲むと、その部分を読みます（Safari や Chrome の Google フォームも）。どの画面からでも \(Assist.shortcutLabel) で始められます。")
+            Text("・画像で聞く：写した画面（⌃⌘⇧4 など）を ⌘V で貼るか、画像をこの窓にドラッグします。")
             Text("・「このページから」：キャンパスハブのブラウザで開いている Moodle などのページを読みます。一部を選んでから押すと、そこだけ読みます。")
             Text("・「解き方」モードでは、ヒントと解き方のあとに答えを出します。答えは「答えを見る」を押すまで隠れます。")
             Text("AI はまちがえることがあります。授業や試験で AI を使ってよいかは、先生の指示に従ってください。送った画面や文は、この Mac の外には出ません。")
@@ -73,9 +101,9 @@ struct AssistView: View {
 
     private var footer: some View {
         @Bindable var store = store
-        let a = store.assist
+        @Bindable var a = store.assist
         return VStack(alignment: .leading, spacing: 8) {
-            TextField("質問（書かなくても大丈夫）", text: $text, axis: .vertical)
+            TextField("質問（書かなくても大丈夫）", text: $a.draft, axis: .vertical)
                 .lineLimit(1...5)
                 .modifier(SoftFieldStyle())
                 .onSubmit(sendText)
@@ -91,7 +119,7 @@ struct AssistView: View {
                 } else {
                     Button(action: sendText) { Label("送る", systemImage: "paperplane.fill") }
                         .buttonStyle(PrimaryButtonStyle())
-                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(a.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
             HStack(spacing: 8) {
@@ -107,8 +135,8 @@ struct AssistView: View {
     }
 
     private func take() -> String {
-        defer { text = "" }
-        return text
+        defer { store.assist.draft = "" }
+        return store.assist.draft
     }
 
     private func sendText() {

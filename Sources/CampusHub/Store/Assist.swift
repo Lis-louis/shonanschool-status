@@ -50,6 +50,9 @@ final class Assist {
     @ObservationIgnored private var sendTask: Task<Void, Never>?
     @ObservationIgnored private var window: NSWindow?
     @ObservationIgnored private let hotKey = HotKey()
+    @ObservationIgnored private var keyMonitor: Any?
+    /// 窓で書いている質問（⌘V で画像を貼ったときに、いっしょに送る）
+    var draft = ""
     @ObservationIgnored private var capturing = false
 
     var enabled: Bool { store?.prefs.aiEnabled ?? false }
@@ -206,6 +209,19 @@ final class Assist {
                 MainActor.assumeIsolated { self?.windowOpen = false }
             }
             window = w
+            // ⌘V：クリップボードが画像なら、その画像で聞く（文字なら、ふつうに貼る）
+            let windowID = w.windowNumber
+            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+                guard e.windowNumber == windowID, e.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+                      e.charactersIgnoringModifiers == "v" else { return e }
+                let used = MainActor.assumeIsolated { () -> Bool in
+                    guard let self, let img = Self.pastedImage() else { return false }
+                    self.askImage(img, text: self.draft)
+                    self.draft = ""
+                    return true
+                }
+                return used ? nil : e
+            }
         }
         applyPinned()
         window?.makeKeyAndOrderFront(nil)
@@ -238,9 +254,31 @@ final class Assist {
             p.terminationHandler = { _ in c.resume(returning: true) }
             do { try p.run() } catch { p.terminationHandler = nil; c.resume(returning: false) }
         }
-        guard ok, let img = NSImage(contentsOf: file), let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
-        guard let jpeg = Self.jpeg(cg, maxSide: 1600) else { return nil }
-        return .success(("data:image/jpeg;base64," + jpeg.base64EncodedString(), Self.jpeg(cg, maxSide: 360, quality: 0.8)))
+        guard ok, let img = NSImage(contentsOf: file), let p = Self.imagePayload(img) else { return nil }
+        return .success(p)
+    }
+
+    /// 送る画像（長い辺 1600px までの JPEG の data: URL）と、やりとりに出す小さな絵
+    static func imagePayload(_ img: NSImage) -> (image: String, thumb: Data?)? {
+        guard let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil), let full = jpeg(cg, maxSide: 1600) else { return nil }
+        return ("data:image/jpeg;base64," + full.base64EncodedString(), jpeg(cg, maxSide: 360, quality: 0.8))
+    }
+
+    /// 貼り付けた・窓に落とした画像で聞く
+    func askImage(_ img: NSImage, text: String = "") {
+        guard enabled, !busy else { return }
+        guard installed || running else { open(); return }
+        guard let p = Self.imagePayload(img) else { fail(text, "画像を読めませんでした。別の形（PNG・JPEG）で試してください。"); return }
+        open()
+        send(AssistTurn(text: text, image: p.image), thumb: p.thumb)
+    }
+
+    /// クリップボードの画像（Finder でコピーした画像ファイルも）。文字のときは、ふつうに貼るので nil
+    static func pastedImage(_ pb: NSPasteboard = .general) -> NSImage? {
+        if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+           let u = urls.first, let img = NSImage(contentsOf: u) { return img }
+        if pb.string(forType: .string) != nil { return nil }
+        return pb.canReadObject(forClasses: [NSImage.self], options: nil) ? NSImage(pasteboard: pb) : nil
     }
 
     /// 長い辺が maxSide までの JPEG にする（透明なところは白）
