@@ -6,7 +6,7 @@ enum AssistTools {
     static let maxRounds = 6 // 道具を呼ぶ回数の上限
 
     /// API に渡す道具の定義（OpenAI の形。Windows 版 calc.js の TOOL と同じ）
-    static let calcTool: [String: Any] = [
+    nonisolated(unsafe) static let calcTool: [String: Any] = [
         "type": "function",
         "function": [
             "name": "calc",
