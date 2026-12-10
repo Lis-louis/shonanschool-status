@@ -323,6 +323,16 @@ struct AssistEmptyAnswerTests {
         #expect(AssistTools.textCalls(#"$\text{calc}(\text{stdev}(12, 15, 9, 20, 14))$"#) == ["stdev(12, 15, 9, 20, 14)"])
     }
 
+    /// 「式 = 数」の確かめ（Windows 版 tools.test.js の WRONG と同じ例）
+    @Test func wrongEquations() {
+        #expect(AssistTools.wrongEquations("【答え】 250000 * (1 + 0.023)^7 = 366885円") == [.init(expr: "250000 * (1 + 0.023)^7", stated: "366885", actual: "293136.193909")])
+        #expect(AssistTools.wrongEquations("P = V^2 / R = 12^2 / 3300 = 0.43636... 約 436.4 mW") == [.init(expr: "12^2 / 3300", stated: "0.43636...", actual: "0.0436363636364")])
+        #expect(AssistTools.wrongEquations("2 + 2 = 5") == [.init(expr: "2 + 2", stated: "5", actual: "4")])
+        for ok in ["(18^2 * sin(70)) / 9.8 = 50.4 m", "47*68/(47+68) = 27.79 Ω", "0.97^20 = 0.544", "1/3 = 0.333...", "72 * 1000 / 3600 = 20 m/s", "x = 3", "1,000 + 1 = 1,001", "3.7^3 * 0.17 = 8.61"] {
+            #expect(AssistTools.wrongEquations(ok).isEmpty, "\(ok)")
+        }
+    }
+
     @Test func collectorJoinsDeltas() {
         let c = AssistTools.Collector()
         c.add([["index": 0, "id": "c1", "function": ["name": "calc", "arguments": "{\"expr"]]])

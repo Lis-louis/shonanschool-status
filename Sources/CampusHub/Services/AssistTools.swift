@@ -107,6 +107,47 @@ enum AssistTools {
         return out
     }
 
+    struct Wrong: Equatable { var expr: String; var stated: String; var actual: String }
+
+    /// 答えの中の「式 = 数」を確かめ、計算がまちがっているものを返す（Windows 版 wrongEquations と同じ規則）。
+    /// 書かれた桁で丸めた差は許す。「約」「…」は少し広く許す。三角関数は度とラジアンの取りちがえがあるので確かめない
+    static func wrongEquations(_ text: String) -> [Wrong] {
+        var out: [Wrong] = []
+        func first(_ pattern: String, in s: String) -> [String?]? {
+            guard let re = try? NSRegularExpression(pattern: pattern),
+                  let m = re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) else { return nil }
+            return (0..<m.numberOfRanges).map { Range(m.range(at: $0), in: s).map { String(s[$0]) } }
+        }
+        for raw in plainMath(text).precomposedStringWithCompatibilityMapping.components(separatedBy: "\n") {
+            let parts = raw.components(separatedBy: "=")
+            var i = 0
+            while i + 1 < parts.count, out.count < 4 {
+                defer { i += 1 }
+                let tail = first(#"[0-9A-Za-z_.+\-*/^()%,\s√π×÷]+$"#, in: parts[i])?[0] ?? ""
+                let lhs = tail.replacingOccurrences(of: #"^[\s+*/^,]+"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+                guard let num = first(#"^\s*(約|およそ|≒)?\s*(-?\d[\d,]*(?:\.(\d+))?)\s*(\.\.\.|…)?"#, in: parts[i + 1]),
+                      !lhs.isEmpty, lhs.range(of: #"\d"#, options: .regularExpression) != nil,
+                      (lhs.hasPrefix("-") ? String(lhs.dropFirst()) : lhs).range(of: #"[-+*/^×÷%(]"#, options: .regularExpression) != nil,
+                      lhs.range(of: #"\b(?:a?sin|a?cos|a?tan)\s*\("#, options: [.regularExpression, .caseInsensitive]) == nil,
+                      let actual = try? Calc.evaluate(lhs),
+                      let stated = Double((num[2] ?? "").replacingOccurrences(of: ",", with: "")) else { continue }
+                let digits = num[3]?.count ?? 0
+                let loose = num[1] != nil || num[4] != nil
+                let step = pow(10.0, -Double(digits))
+                let tol = Swift.max((loose ? 1 : 0.5) * step * 1.001, Swift.abs(actual) * (loose ? 0.02 : 1e-6))
+                if Swift.abs(actual - stated) > tol {
+                    out.append(Wrong(expr: lhs, stated: (num[0] ?? "").trimmingCharacters(in: .whitespaces), actual: Calc.format(actual)))
+                }
+            }
+        }
+        return out
+    }
+
+    /// まちがった計算を直してもらう頼み
+    static func wrongReply(_ wrong: [Wrong]) -> String {
+        "次の計算がまちがっていました（アプリで計算し直しました）：\n\(wrong.map { "\($0.expr) = \($0.actual)（「\($0.stated)」と書いていました）" }.joined(separator: "\n"))\n正しい結果を使って、はじめの指示の形で答え直してください。"
+    }
+
     /// 文で書かれた計算を、道具の結果として返すときの頼み
     static func textCallReply(_ results: [String]) -> String {
         "calc の結果：\n\(results.joined(separator: "\n"))\nこの結果を使って、はじめの指示の形で答えてください（calc(…) はもう書かない）。"
@@ -128,7 +169,15 @@ enum AssistTools {
                 // 式だけを書いて終わったときも同じ（1 回目だけ。結果を返したあとにまた式が出ても、そのまま答えにする）
                 var exprs = textCalls(text)
                 if exprs.isEmpty, round == 0 { exprs = bareExprs(text) }
-                if exprs.isEmpty { return text }
+                if exprs.isEmpty {
+                    // 「式 = 数」の計算がまちがっていたら、正しい結果を返して答え直してもらう（2 回まで）
+                    let wrong = round < 2 ? wrongEquations(text) : []
+                    if wrong.isEmpty { return text }
+                    wrong.forEach { onCall("\($0.expr) = \($0.actual)") }
+                    messages.append(["role": "assistant", "content": text])
+                    messages.append(["role": "user", "content": wrongReply(wrong)])
+                    continue
+                }
                 let results = exprs.map(Calc.run)
                 results.forEach(onCall)
                 messages.append(["role": "assistant", "content": text])

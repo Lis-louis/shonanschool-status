@@ -64,6 +64,39 @@ function bareExprs(text) {
   return out;
 }
 
+/**
+ * 答えの中の「式 = 数」を確かめ、計算がまちがっているものを返す（[{ expr, stated, actual }]）。
+ * 小さいモデルは、式は正しくても、その計算の答えをまちがえる（例：250000 * (1 + 0.023)^7 = 366885）。
+ * 書かれた桁で丸めた差は許す。「約」「…」は少し広く許す。三角関数（sin・cos・tan）は度とラジアンの取りちがえがあるので確かめない
+ */
+function wrongEquations(text) {
+  const out = [];
+  for (const raw of plainMath(text).normalize('NFKC').split('\n')) {
+    const parts = raw.split('=');
+    for (let i = 0; i + 1 < parts.length && out.length < 4; i++) {
+      const lhs = (/[0-9A-Za-z_.+\-*/^()%,\s√π×÷]+$/.exec(parts[i])?.[0] ?? '').replace(/^[\s+*/^,]+/, '').trim();
+      const num = /^\s*(約|およそ|≒)?\s*(-?\d[\d,]*(?:\.(\d+))?)\s*(\.\.\.|…)?/.exec(parts[i + 1]);
+      if (!lhs || !num || !/\d/.test(lhs) || !/[-+*/^×÷%(]/.test(lhs.replace(/^-/, ''))) continue;
+      if (/\b(?:a?sin|a?cos|a?tan)\s*\(/i.test(lhs)) continue;
+      let actual;
+      try { actual = Calc.evaluate(lhs); } catch { continue; }
+      const stated = Number(num[2].replace(/,/g, ''));
+      if (!Number.isFinite(stated)) continue;
+      const digits = num[3]?.length ?? 0;
+      const loose = !!(num[1] || num[4]);
+      const step = 10 ** -digits;
+      const tol = Math.max((loose ? 1 : 0.5) * step * 1.001, Math.abs(actual) * (loose ? 0.02 : 1e-6));
+      if (Math.abs(actual - stated) > tol) out.push({ expr: lhs, stated: num[0].trim(), actual: Calc.format(actual) });
+    }
+  }
+  return out;
+}
+
+/** まちがった計算を直してもらう頼み */
+function wrongReply(wrong) {
+  return `次の計算がまちがっていました（アプリで計算し直しました）：\n${wrong.map(w => `${w.expr} = ${w.actual}（「${w.stated}」と書いていました）`).join('\n')}\n正しい結果を使って、はじめの指示の形で答え直してください。`;
+}
+
 /** 文で書かれた計算を、道具の結果として返すときの頼み */
 function textCallReply(results) {
   return `calc の結果：\n${results.join('\n')}\nこの結果を使って、はじめの指示の形で答えてください（calc(…) はもう書かない）。`;
@@ -87,7 +120,14 @@ async function loop(messages, once, onCall = () => {}) {
       // 式だけを書いて終わったときも同じ（1 回目だけ。結果を返したあとにまた式が出ても、そのまま答えにする）
       let exprs = textCalls(text);
       if (!exprs.length && round === 0) exprs = bareExprs(text);
-      if (!exprs.length) return text;
+      if (!exprs.length) {
+        // 「式 = 数」の計算がまちがっていたら、正しい結果を返して答え直してもらう（2 回まで）
+        const wrong = round < 2 ? wrongEquations(text) : [];
+        if (!wrong.length) return text;
+        for (const w of wrong) onCall({ name: 'calc', expression: w.expr, result: `${w.expr} = ${w.actual}`, corrected: w.stated });
+        messages.push({ role: 'assistant', content: text }, { role: 'user', content: wrongReply(wrong) });
+        continue;
+      }
       const results = exprs.map(e => {
         const result = Calc.run(e);
         onCall({ name: 'calc', expression: e, result });
@@ -111,4 +151,4 @@ async function loop(messages, once, onCall = () => {}) {
   return text;
 }
 
-module.exports = { loop, runTool, textCalls, bareExprs, textCallReply, MAX_ROUNDS, TOOLS: [Calc.TOOL] };
+module.exports = { loop, runTool, textCalls, bareExprs, wrongEquations, wrongReply, textCallReply, MAX_ROUNDS, TOOLS: [Calc.TOOL] };

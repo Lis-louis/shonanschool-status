@@ -40,6 +40,23 @@ test('式だけを書いた答えは計算する（日付・分数・文は計�
   assert.deepEqual(Tools.textCalls('$\\text{calc}(\\text{stdev}(12, 15, 9, 20, 14))$'), ['stdev(12, 15, 9, 20, 14)']);
 });
 
+test('「式 = 数」の計算のまちがいを見つける（丸め・約・三角関数・変数は見逃す）', () => {
+  assert.deepEqual(Tools.wrongEquations('【答え】 250000 * (1 + 0.023)^7 = 366885円'), [{ expr: '250000 * (1 + 0.023)^7', stated: '366885', actual: '293136.193909' }]);
+  assert.deepEqual(Tools.wrongEquations('P = V^2 / R = 12^2 / 3300 = 0.43636... 約 436.4 mW'), [{ expr: '12^2 / 3300', stated: '0.43636...', actual: '0.0436363636364' }]);
+  assert.deepEqual(Tools.wrongEquations('2 + 2 = 5'), [{ expr: '2 + 2', stated: '5', actual: '4' }]);
+  for (const ok of ['(18^2 * sin(70)) / 9.8 = 50.4 m', '47*68/(47+68) = 27.79 Ω', '0.97^20 = 0.544', '1/3 = 0.333...', '72 * 1000 / 3600 = 20 m/s', 'x = 3', '1,000 + 1 = 1,001', '3.7^3 * 0.17 = 8.61']) {
+    assert.deepEqual(Tools.wrongEquations(ok), [], ok);
+  }
+});
+
+test('道具のやりとり：計算のまちがいを見つけたら、正しい結果を返して答え直してもらう', async () => {
+  const msgs = [{ role: 'user', content: 'q' }];
+  const replies = [{ content: '【答え】 2 + 2 = 5' }, { content: '【答え】 4' }];
+  const text = await Tools.loop(msgs, async () => replies.shift());
+  assert.equal(text, '【答え】 4');
+  assert.match(msgs[2].content, /^次の計算がまちがっていました（アプリで計算し直しました）：\n2 \+ 2 = 4（「5」と書いていました）/);
+});
+
 test('文で書かれた calc(式) を取り出す（かっこの入れ子・引用符）', () => {
   assert.deepEqual(Tools.textCalls('calc(3.7^3 * 0.17) と calc(nCr(7, 2) * nCr(5, 2)) と calc("2+3")'), ['3.7^3 * 0.17', 'nCr(7, 2) * nCr(5, 2)', '2+3']);
   assert.deepEqual(Tools.textCalls('calc(1+(2'), []);
