@@ -49,6 +49,7 @@ struct SettingsView: View {
             Card(title: "ホームに表示するもの", symbol: "square.grid.2x2") {
                 Toggle("今日のタスク（AI）", isOn: $store.prefs.showToday)
                 Toggle("今日の授業", isOn: $store.prefs.showTodayClasses)
+                Toggle("出席登録", isOn: $store.prefs.showAttendance)
                 Toggle("課題・締切", isOn: $store.prefs.showDeadlines)
                 Toggle("お知らせ", isOn: $store.prefs.showNotices)
                 Toggle("大学メール（AI）", isOn: $store.prefs.showMail)

@@ -237,8 +237,8 @@ struct CampusSummary: View {
                 LinkRow(title: "休講・補講・教室変更", symbol: "exclamationmark.bubble") { store.openInApp(SafeURL.https(cs.cancellations), service: .campus) }
                 LinkRow(title: "成績", symbol: "chart.bar") { store.openInApp(SafeURL.https(cs.grades), service: .campus) }
                 LinkRow(title: "シラバス", symbol: "text.book.closed") { store.openInApp(SafeURL.https(cs.syllabus), service: .campus) }
-                LinkRow(title: "出席管理", subtitle: SafeURL.https(cs.attendance)?.host(), symbol: "checkmark.circle", external: true) {
-                    if let u = SafeURL.https(cs.attendance) { NSWorkspace.shared.open(u) }
+                LinkRow(title: "出席キーワード登録", subtitle: SafeURL.https(cs.attendance)?.host(), symbol: "checkmark.circle") {
+                    store.openInApp(SafeURL.https(cs.attendance), service: .campus)
                 }
             }
         }

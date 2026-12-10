@@ -94,6 +94,8 @@ final class AppStore {
     let assist = Assist()
     /// AI を使う人向け：大学メール・フォームの控えメール・今日のタスク（Smart.swift）
     let smart = Smart()
+    /// 出席キーワード登録（Attendance.swift）
+    let attendance = Attendance()
 
     private static let configKey = "universityConfig.v2"
     private static let prefsKey = "appPreferences.v2"
@@ -124,6 +126,7 @@ final class AppStore {
         updater.store = self
         assist.store = self
         smart.store = self
+        attendance.store = self
         introVisible = pr.showIntro && Artwork.image("lisorizon_logo", ext: "png") != nil
         applyAPI()
         assist.apply()
@@ -400,6 +403,8 @@ final class AppStore {
         // コースのページを見て回るのは時間がかかる（URL の活動が数百件）ので、締切を先に出してから裏で行う
         if moodle.value != nil { Task { await scanCourseForms() } }
         campus = await c
+        // 授業の時間なら、時間割を読んだあとに出席の状況も確かめる（10 分に 1 回まで）
+        attendance.maybeAuto()
         // 読み込み済みの月（カレンダーで開いた来月など）も読み直す。今月だけにすると、開いている月の予定が消えたままになる
         let months = Self.monthsToReload(loaded: Array(monthItems.keys))
         monthItems = [:]
@@ -420,6 +425,9 @@ final class AppStore {
     private func loginCredentials(_ s: PortalService) -> Credentials? {
         prefs.autoLogin ? credentials(for: s) : nil
     }
+
+    /// 出席キーワード登録のログイン（キャンパススクエアと同じ ID・パスワード）
+    func loginCredentialsForAttendance() -> Credentials? { loginCredentials(.campus) }
 
     private func fetchMoodle() async -> LoadState<MoodleSnapshot> {
         guard let dash = config.moodleDashboard, let host = config.loginHost(for: .moodle) else {

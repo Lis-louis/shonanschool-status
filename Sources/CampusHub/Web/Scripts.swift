@@ -433,6 +433,56 @@ enum Scripts {
         })();
         """
     }
+
+    // MARK: - 出席キーワード登録（syusseki.shonan-it.ac.jp/campusaa。Windows 版 scripts.js と同じ文）
+
+    /// 授業一覧（その日の授業と、申告済みかどうか）。Windows 版 scripts.js と同じ文。戻り値: JSON { list, rows: [{ status, when, name, teacher, code, args }] }
+    static let attendanceList = #"""
+    const clean = s => String(s || "").replace(/\s+/g, " ").trim();
+    const table = document.querySelector("table.keywordTorokuJugyoList tbody") ? [...document.querySelectorAll("table.keywordTorokuJugyoList")].pop() : null;
+    const form = document.forms.jugyoListForm;
+    if (!table && !form) return JSON.stringify({ list: false, title: document.title, heading: clean((document.querySelector("h1,h2,h3,.title") || {}).innerText) });
+    const rows = [];
+    for (const tr of table ? table.querySelectorAll("tbody tr") : []) {
+      const c = [...tr.cells].map(td => clean(td.innerText));
+      if (c.length < 6) continue;
+      const m = tr.innerHTML.match(/ShukketsuShinkoku\s*\(([^)]*)\)/);
+      const args = m ? [...m[1].matchAll(/'([^']*)'|"([^"]*)"/g)].map(x => x[1] ?? x[2] ?? "") : null;
+      rows.push({ status: c[1], when: c[2], name: c[3], teacher: c[4], code: c[5], args: args && args.length === 5 ? args : null });
+    }
+    return JSON.stringify({ list: true, rows });
+    """#
+
+    /// 授業一覧で、その授業を選ぶ（ページの ShukketsuShinkoku と同じ）。引数: args（5 つ）。戻り値: "selected" / "noform"
+    static let attendanceSelect = #"""
+    const f = document.forms.jugyoListForm;
+    if (!f || !f.jikanwariCd) return "noform";
+    ["nendo", "jikanwariShozokuCd", "jikanwariCd", "jugyoYmd", "jigen"].forEach((k, i) => { f[k].value = args[i]; });
+    f.submit();
+    return "selected";
+    """#
+
+    /// 出席のページの作り（入力欄・ボタン・見出し・短い文。値は入れない。番号の画面の作りを知るための診断用）
+    static let attendanceShape = #"""
+    const clean = s => String(s || "").replace(/\s+/g, " ").trim();
+    const fields = [...document.querySelectorAll("input,select,textarea,button")]
+      .filter(e => e.type !== "hidden" && e.type !== "password")
+      .map(e => e.tagName.toLowerCase() + (e.type ? ":" + e.type : "") + (e.name ? " name=" + e.name : "") + (e.id ? " #" + e.id : "")
+        + ((e.type === "button" || e.type === "submit" || e.type === "radio" || e.tagName === "BUTTON") ? " [" + clean(e.value || e.innerText).slice(0, 20) + "]" : "")
+        + (e.tagName === "SELECT" ? " options=" + [...e.options].map(o => clean(o.text)).slice(0, 12).join("/") : ""));
+    const hidden = [...document.querySelectorAll("input[type=hidden]")].map(e => e.name).filter(Boolean);
+    const text = clean(document.body ? document.body.innerText : "").replace(/(氏名|学籍番号)\s*\S+(\s+\S+)?/g, "$1 …").slice(0, 600);
+    return JSON.stringify({ title: document.title, fields: fields.slice(0, 40), hidden: [...new Set(hidden)].slice(0, 20), text });
+    """#
+
+    /// ログアウト（「ログアウト」のボタン・リンクを押す）。戻り値: true / false
+    static let attendanceLogout = #"""
+    const b = [...document.querySelectorAll("input[type=button],input[type=submit],button,a")].find(e => /ログアウト/.test(e.value || e.innerText || ""));
+    if (!b) return false;
+    b.click();
+    return true;
+    """#
+
 }
 
 // MARK: - Moodle の応答を読む

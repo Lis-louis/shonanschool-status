@@ -33,6 +33,7 @@ const DEFAULT_PREFS = Object.freeze({
   showNotices: true,
   showMail: true, // ホームに大学メール（AI を使えるときだけ）
   showToday: true, // ホームに今日のタスク（AI を使えるときだけ）
+  showAttendance: true, // ホームに出席登録（今日の授業の申告済み・未申告。授業の時間は自動で確かめる）
   deadlineWindowDays: 30,
   notificationsEnabled: false,
   notifyHoursBefore: 24,

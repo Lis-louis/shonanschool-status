@@ -13,6 +13,7 @@ const Scripts = require('./scripts');
 const Sample = require('./sample');
 const Api = require('./api');
 const { Smart } = require('./smart');
+const { Attendance } = require('./attendance');
 
 const loading = () => ({ state: 'loading' });
 const loaded = value => ({ state: 'loaded', value });
@@ -85,6 +86,7 @@ class AppStore {
     this.removeMailData();
     /** AI を使う人向け：大学メール・フォームの控えメール・今日のタスク（smart.js） */
     this.smart = new Smart(this);
+    this.attendance = new Attendance(this);
   }
 
   /** メール連携は 0.4.0 でいったん廃止した（0.10.0 で戻した）。0.3.x までの版が保存した Google の情報と設定を、一度だけ消す */
@@ -138,6 +140,8 @@ class AppStore {
         running: this.apiServer?.running ?? null, error: this.apiServer?.lastError ?? null },
       // AI に聞く（main/assist.js）
       ai: this.assist?.snapshot() ?? null,
+      // 出席キーワード登録の授業一覧（main/attendance.js）
+      attendance: this.attendance?.snapshot() ?? null,
       // メール・今日のタスク（main/smart.js）：mail, aiReady, google, smartWork, today
       ...(this.smart?.snapshot() ?? {}),
     };
@@ -366,7 +370,8 @@ class AppStore {
       this.campus = loading();
       this.emit();
       const m = this.fetchMoodle().then(v => { this.moodle = v; this.emit(); });
-      const c = this.fetchCampus().then(v => { this.campus = v; this.emit(); });
+      // 授業の時間なら、時間割を読んだあとに出席の状況も確かめる（10 分に 1 回まで）
+      const c = this.fetchCampus().then(v => { this.campus = v; this.emit(); this.attendance.maybeAuto(); });
       // 大学メール（AI を使えるときだけ。AI の整理は裏で続く）
       const g = this.smart.loadMail().catch(e => this.diag('メール', e.message, false));
       await Promise.all([m, c, g]);

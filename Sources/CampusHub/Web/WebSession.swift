@@ -55,7 +55,7 @@ enum AutoLogin {
 @MainActor
 final class HeadlessSession: NSObject, WKNavigationDelegate {
     let webView: WKWebView
-    private var finished = 0
+    private(set) var finished = 0
     private var lastError: Error?
 
     override init() {

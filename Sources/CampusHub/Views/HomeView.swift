@@ -14,6 +14,10 @@ struct HomeView: View {
                 if store.prefs.showToday {
                     if store.smart.ready { TodayCard() } else { AIInviteCard(what: "今日のタスク・メールの整理") }
                 }
+                // 出席登録：今日の授業があるとき（授業一覧を読んだあとは、その結果があるとき）
+                if store.prefs.showAttendance && (hasClassToday || !store.attendance.rows.isEmpty || store.attendance.status == .loading) {
+                    AttendanceCard()
+                }
                 if store.prefs.showTodayClasses { todayClasses }
                 if store.prefs.showDeadlines { todo }
                 if store.prefs.showNotices { notices }
@@ -27,6 +31,11 @@ struct HomeView: View {
             .padding(.horizontal, 16).padding(.vertical, 22)
             .frame(maxWidth: .infinity)
         }
+    }
+
+    private var hasClassToday: Bool {
+        guard let tt = store.campus.value?.timetable else { return false }
+        return !tt.classes(on: Timetable.dayChar(for: .now)).isEmpty
     }
 
     private var greeting: String {

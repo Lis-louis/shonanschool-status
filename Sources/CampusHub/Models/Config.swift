@@ -72,6 +72,8 @@ struct AppPreferences: Codable, Equatable, Sendable {
     var showMail = true
     /// ホームに今日のタスク（AI を使えるときだけ）
     var showToday = true
+    /// ホームに出席登録（今日の授業の申告済み・未申告。授業の時間は自動で確かめる）
+    var showAttendance = true
     var deadlineWindowDays = 30
     var notificationsEnabled = false
     var notifyHoursBefore = 24
@@ -115,6 +117,7 @@ struct AppPreferences: Codable, Equatable, Sendable {
         showNotices = v(.showNotices, d.showNotices)
         showMail = v(.showMail, d.showMail)
         showToday = v(.showToday, d.showToday)
+        showAttendance = v(.showAttendance, d.showAttendance)
         deadlineWindowDays = v(.deadlineWindowDays, d.deadlineWindowDays)
         notificationsEnabled = v(.notificationsEnabled, d.notificationsEnabled)
         notifyHoursBefore = v(.notifyHoursBefore, d.notifyHoursBefore)

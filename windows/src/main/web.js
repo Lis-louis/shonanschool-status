@@ -162,4 +162,4 @@ async function clearAllSessions() {
   await appSession().clearCache();
 }
 
-module.exports = { PARTITION, WebError, HeadlessSession, appSession, runAutoLogin, clearAllSessions, sleep, wrap };
+module.exports = { PARTITION, ISOLATED_WORLD, WebError, HeadlessSession, appSession, runAutoLogin, clearAllSessions, sleep, wrap };

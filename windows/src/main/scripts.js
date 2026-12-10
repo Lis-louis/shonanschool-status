@@ -419,7 +419,60 @@ table th { background: #E8EEFF !important; color: #2B3A6E !important; }
 input[type=text], input[type=password] { border-radius: 12px !important; }
 `;
 
+// MARK: - 出席キーワード登録（syusseki.shonan-it.ac.jp/campusaa。2026-12-10 にログイン後の授業一覧を確認）
+
+/** 授業一覧（その日の授業と、申告済みかどうか）。
+ *  表 table.keywordTorokuJugyoList の列：No・状態（「申告済」など）・授業実施日・時限・開講科目名・担当教員・時間割コード・開講所属。
+ *  まだ申告していない授業は ShukketsuShinkoku(年度, 時間割所属, 時間割コード, 授業日, 時限) で選ぶ（その引数を args に入れる）。
+ *  戻り値: JSON { list: true/false, rows: [...] }（ログインページなどで表が無いときは list: false） */
+const attendanceList = String.raw`
+const clean = s => String(s || "").replace(/\s+/g, " ").trim();
+const table = document.querySelector("table.keywordTorokuJugyoList tbody") ? [...document.querySelectorAll("table.keywordTorokuJugyoList")].pop() : null;
+const form = document.forms.jugyoListForm;
+if (!table && !form) return JSON.stringify({ list: false, title: document.title, heading: clean((document.querySelector("h1,h2,h3,.title") || {}).innerText) });
+const rows = [];
+for (const tr of table ? table.querySelectorAll("tbody tr") : []) {
+  const c = [...tr.cells].map(td => clean(td.innerText));
+  if (c.length < 6) continue;
+  const m = tr.innerHTML.match(/ShukketsuShinkoku\s*\(([^)]*)\)/);
+  const args = m ? [...m[1].matchAll(/'([^']*)'|"([^"]*)"/g)].map(x => x[1] ?? x[2] ?? "") : null;
+  rows.push({ status: c[1], when: c[2], name: c[3], teacher: c[4], code: c[5], args: args && args.length === 5 ? args : null });
+}
+return JSON.stringify({ list: true, rows });
+`;
+
+/** 授業一覧で、その授業を選ぶ（ページの ShukketsuShinkoku と同じことをする）。引数: args（5 つ）。戻り値: "selected" / "noform" */
+const attendanceSelect = String.raw`
+const f = document.forms.jugyoListForm;
+if (!f || !f.jikanwariCd) return "noform";
+["nendo", "jikanwariShozokuCd", "jikanwariCd", "jugyoYmd", "jigen"].forEach((k, i) => { f[k].value = args[i]; });
+f.submit();
+return "selected";
+`;
+
+/** 出席のページの作り（入力欄・ボタン・見出し・短い文。値は入れない。番号の画面の作りを知るための診断用） */
+const attendanceShape = String.raw`
+const clean = s => String(s || "").replace(/\s+/g, " ").trim();
+const fields = [...document.querySelectorAll("input,select,textarea,button")]
+  .filter(e => e.type !== "hidden" && e.type !== "password")
+  .map(e => e.tagName.toLowerCase() + (e.type ? ":" + e.type : "") + (e.name ? " name=" + e.name : "") + (e.id ? " #" + e.id : "")
+    + ((e.type === "button" || e.type === "submit" || e.type === "radio" || e.tagName === "BUTTON") ? " [" + clean(e.value || e.innerText).slice(0, 20) + "]" : "")
+    + (e.tagName === "SELECT" ? " options=" + [...e.options].map(o => clean(o.text)).slice(0, 12).join("/") : ""));
+const hidden = [...document.querySelectorAll("input[type=hidden]")].map(e => e.name).filter(Boolean);
+const text = clean(document.body ? document.body.innerText : "").replace(/(氏名|学籍番号)\s*\S+(\s+\S+)?/g, "$1 …").slice(0, 600);
+return JSON.stringify({ title: document.title, fields: fields.slice(0, 40), hidden: [...new Set(hidden)].slice(0, 20), text });
+`;
+
+/** ログアウト（「ログアウト」のボタン・リンクを押す）。戻り値: true / false */
+const attendanceLogout = String.raw`
+const b = [...document.querySelectorAll("input[type=button],input[type=submit],button,a")].find(e => /ログアウト/.test(e.value || e.innerText || ""));
+if (!b) return false;
+b.click();
+return true;
+`;
+
 module.exports = {
   autoLogin, moodleFetch, moodleMonth, campusPortlets, campusMenu, pageHeading, tableShapes,
   campusTimetable, campusCancellations, largestTable, moodleSubmissionStatus, moodleCourseForms, themeCSS,
+  attendanceList, attendanceSelect, attendanceShape, attendanceLogout,
 };

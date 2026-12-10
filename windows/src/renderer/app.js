@@ -244,6 +244,41 @@ function todayCard() {
   return card({ title: '今日のタスク', ic: 'sparkles', trail: `${items.length}件`, tinted: items.some(x => x.tier <= 1), body });
 }
 
+// MARK: - 出席登録（出席キーワード登録のサイト。main/attendance.js）
+
+/** 授業一覧の 1 行が申告済みか（attendance.js の isDone と同じ） */
+const attendanceDone = r => /済/.test(String(r?.status ?? ''));
+
+function attendanceCard() {
+  const a = S.attendance ?? { status: 'idle', rows: [] };
+  const url = S.config.campusSquare.attendance;
+  let body = '';
+  if (a.status === 'loading') body += statusMsg('loading', '出席のサイトで確かめています…');
+  else if (a.status === 'notConfigured') body += statusMsg('notConfigured', a.message, { settings: true });
+  else if (a.status === 'failed') body += statusMsg('error', a.message);
+  const rows = a.rows ?? [];
+  if (rows.length) {
+    body += rows.map(r => {
+      const done = attendanceDone(r);
+      const name = Timetable.split(r.name).title || r.name;
+      return `<div class="attrow${done ? ' done' : ''}"><div class="when">${esc(r.when)}</div><div class="name">${esc(name)}</div>`
+        + (done ? chip(r.status || '申告済', 'ok', 'check')
+          : r.args ? btn(icon('check') + '出席を登録', 'openAttendance', { args: JSON.stringify(r.args) }, 'primary')
+            : chip(r.status || '未申告', 'warn'))
+        + '</div>';
+    }).join('');
+  } else if (a.status === 'loaded') {
+    body += statusMsg('info', '今日、出席を申告する授業はありません（授業の時間になると出てきます）。');
+  } else if (a.status === 'idle') {
+    body += `<div class="small">授業の時間になると、出席のサイトで申告済みかどうかを確かめます。「出席を登録」を押すと、ログインと授業の選択はアプリが行い、番号は開いた画面で選びます。</div>`;
+  }
+  if (a.checkedAt) body += `<div class="small">${icon('clock')} ${Fmt.hm(a.checkedAt)} に確かめました</div>`;
+  body += `<div class="row">${btn(icon('refresh') + '出席の状況を確かめる', 'checkAttendance', {}, 'soft', a.status === 'loading' ? ' disabled' : '')}`
+    + `${url ? btn('出席のページを開く', 'openCampus', { url }) : ''}</div>`;
+  const open = rows.filter(r => !attendanceDone(r) && r.args).length;
+  return card({ title: '出席登録', ic: 'check', trail: rows.length ? (open ? `未申告 ${open}件` : 'すべて申告済') : null, tinted: open > 0, body });
+}
+
 // MARK: - ホーム
 
 function greeting() {
@@ -262,6 +297,13 @@ function homeView() {
 
   // AI を使う人向け：今日のタスク（AI が無いときは、入れてもらう案内）
   if (S.prefs.showToday) html += S.aiReady ? todayCard() : aiInvite('今日のタスク・メールの整理');
+
+  // 出席登録：今日の授業があるとき（授業一覧を読んだあとは、その結果があるとき）
+  if (S.prefs.showAttendance) {
+    const tt = S.campus.value?.timetable;
+    const hasClass = tt ? Timetable.classes(tt, Timetable.dayChar(now)).length > 0 : false;
+    if (hasClass || (S.attendance?.rows ?? []).length || S.attendance?.status === 'loading') html += attendanceCard();
+  }
 
   if (S.prefs.showTodayClasses) {
     const day = Timetable.dayChar(now);
@@ -501,7 +543,7 @@ function campusView() {
       + linkRow('休講・補講・教室変更', 'bubble', 'openCampus', { url: cs.cancellations })
       + linkRow('成績', 'chart', 'openCampus', { url: cs.grades })
       + linkRow('シラバス', 'textbook', 'openCampus', { url: cs.syllabus })
-      + linkRow('出席管理', 'check', 'openExternal', { url: cs.attendance }, att?.hostname, true),
+      + linkRow('出席キーワード登録', 'check', 'openCampus', { url: cs.attendance }, att?.hostname),
   });
   return html;
 }
@@ -606,7 +648,7 @@ function settingsView() {
   const sel = (key, opts) => `<select class="input" data-pref-num="${key}">${opts.map(([v, l]) => `<option value="${v}" ${pr[key] === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   html += card({
     title: 'ホームに表示するもの', ic: 'grid',
-    body: toggle('今日のタスク（AI）', 'showToday') + toggle('今日の授業', 'showTodayClasses') + toggle('課題・締切', 'showDeadlines') + toggle('お知らせ', 'showNotices') + toggle('大学メール（AI）', 'showMail')
+    body: toggle('今日のタスク（AI）', 'showToday') + toggle('今日の授業', 'showTodayClasses') + toggle('出席登録', 'showAttendance') + toggle('課題・締切', 'showDeadlines') + toggle('お知らせ', 'showNotices') + toggle('大学メール（AI）', 'showMail')
       + `<div class="row"><span style="flex:1">締切の表示期間</span>${sel('deadlineWindowDays', [[7, '7日'], [14, '14日'], [30, '30日']])}</div>`,
   });
   html += card({
@@ -877,6 +919,13 @@ const actions = {
   openCampus: d => openInApp('campus', d.url),
   openExternal: d => { if (d.url) hub.act('openExternal', d.url); },
   toggleDone: d => hub.act('toggleDone', d.id),
+  checkAttendance: () => hub.act('checkAttendance'),
+  openAttendance: d => {
+    let args = null;
+    try { args = JSON.parse(d.args); } catch {}
+    hub.act('openAttendance', args);
+    navigate('campusSquare', 'browser');
+  },
   hideCourse: d => hub.act('setCourseHidden', Number(d.id), true),
   showCourse: d => hub.act('setCourseHidden', Number(d.id), false),
   toggleMail: d => { if (V.mailOpen.has(d.id)) V.mailOpen.delete(d.id); else V.mailOpen.add(d.id); render(); },

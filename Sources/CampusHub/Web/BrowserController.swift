@@ -18,6 +18,10 @@ final class BrowserController: NSObject, WKNavigationDelegate, WKUIDelegate, WKD
     /// window.open を同じ画面で開く前のページ（ページの「閉じる」ボタンで戻る先）
     @ObservationIgnored private var returnURL: URL?
 
+    /// 「出席を登録」から開いたとき：ログインのあと、授業一覧でこの授業を選ぶ（Attendance.open）
+    struct PendingAttendance { enum Stage { case list, selected }; var args: [String]; var stage: Stage; var at: Date }
+    @ObservationIgnored var pendingAttendance: PendingAttendance?
+
     var canGoBack = false
     var canGoForward = false
     var isLoading = false
@@ -61,8 +65,12 @@ final class BrowserController: NSObject, WKNavigationDelegate, WKUIDelegate, WKD
 
     /// 現在のページが設定した大学のログインページ（https・ホスト一致）なら、その入力欄定義と資格情報を返す
     private func loginContext(_ store: AppStore) -> (LoginSpec, Credentials?)? {
-        guard let url = webView.url, url.scheme == "https",
-              let host = url.host()?.lowercased(), host == store.config.loginHost(for: service) else { return nil }
+        guard let url = webView.url, url.scheme == "https", let host = url.host()?.lowercased() else { return nil }
+        // 出席キーワード登録（ID・パスワードはキャンパススクエアと同じ。学籍番号は大文字で）
+        if service == .campus, host == store.attendance.host {
+            return (store.config.campusLogin, AttendanceRules.upper(store.credentials(for: .campus)))
+        }
+        guard host == store.config.loginHost(for: service) else { return nil }
         return (store.config.loginSpec(for: service), store.credentials(for: service))
     }
 
@@ -90,7 +98,40 @@ final class BrowserController: NSObject, WKNavigationDelegate, WKUIDelegate, WKD
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { sync() }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         sync()
-        Task { await tryAutoLogin() }
+        Task {
+            await tryAutoLogin()
+            await afterAttendance()
+        }
+    }
+
+    private struct ListProbe: Decodable { var list: Bool }
+
+    /// 「出席を登録」から開いたとき：授業一覧でその授業を選ぶ。選んだ先（番号を入れる画面）の作りは、値を入れずに診断ログへ残す
+    private func afterAttendance() async {
+        guard var p = pendingAttendance, let store, webView.url?.host()?.lowercased() == store.attendance.host else { return }
+        if Date.now.timeIntervalSince(p.at) > 90 { pendingAttendance = nil; return }
+        let run: (String, [String: Any]) async -> Any? = { [weak self] script, args in
+            try? await self?.webView.callAsyncJavaScript(script, arguments: args, in: nil, contentWorld: .defaultClient)
+        }
+        switch p.stage {
+        case .list:
+            guard let s = await run(Scripts.attendanceList, [:]) as? String, let d = s.data(using: .utf8),
+                  (try? JSONDecoder().decode(ListProbe.self, from: d))?.list == true else { return } // まだログインページ
+            let r = await run(Scripts.attendanceSelect, ["args": p.args]) as? String ?? "none"
+            if r == "selected" {
+                p.stage = .selected
+                pendingAttendance = p
+                message = "授業を選びました。先生が示した番号を選んで登録してください。"
+            } else {
+                pendingAttendance = nil
+                message = "授業一覧からこの授業を選べませんでした。一覧から選んでください。"
+            }
+            store.diag("出席", "授業を選ぶ: \(r)", ok: r == "selected")
+        case .selected:
+            pendingAttendance = nil
+            let shape = await run(Scripts.attendanceShape, [:]) as? String ?? "?"
+            store.diag("出席", "選んだ先のページの作り: \(shape)")
+        }
     }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error) }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(error) }

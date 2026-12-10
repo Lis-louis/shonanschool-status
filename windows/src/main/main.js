@@ -196,6 +196,9 @@ function registerIPC() {
     remakeToday: () => store.smart.makeToday(true),
     aiAskTask: url => askTask(String(url ?? '')),
     toggleDone: id => store.toggleDone(String(id)),
+    // 出席キーワード登録（main/attendance.js）
+    checkAttendance: () => store.attendance.check(),
+    openAttendance: args => store.attendance.open(args),
     setCourseHidden: (id, hidden) => store.setCourseHidden(Number(id), !!hidden),
     loadMonth: (y, m) => store.loadMonth(Number(y), Number(m)),
     dismissToast: () => store.setToast(null),

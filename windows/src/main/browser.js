@@ -7,7 +7,9 @@
 const { WebContentsView, shell } = require('electron');
 const { SafeURL, Urls } = require('./config');
 const Scripts = require('./scripts');
-const { appSession, runAutoLogin } = require('./web');
+const { appSession, runAutoLogin, ISOLATED_WORLD } = require('./web');
+const { wrap } = require('./wrap');
+const { upperCreds } = require('./attendance');
 
 const EXTERNAL_SCHEMES = ['http:', 'https:', 'mailto:'];
 
@@ -58,6 +60,7 @@ class BrowserController {
       sync();
       this.applyTheme();
       this.tryAutoLogin();
+      this.afterAttendance();
     });
     wc.on('did-fail-load', (_e, code, desc, _url, isMain) => {
       sync();
@@ -167,8 +170,51 @@ class BrowserController {
     let u;
     try { u = new URL(this.wc.getURL()); } catch { return null; }
     const c = this.store.config;
+    // 出席キーワード登録（ID・パスワードはキャンパススクエアと同じ。学籍番号は大文字で）
+    if (this.service === 'campus' && u.protocol === 'https:' && u.hostname.toLowerCase() === this.attendanceHost()) {
+      return { spec: c.campusLogin, creds: upperCreds(this.store.credentials('campus')) };
+    }
     if (u.protocol !== 'https:' || u.hostname.toLowerCase() !== Urls.loginHost(c, this.service)) return null;
     return { spec: Urls.loginSpec(c, this.service), creds: this.store.credentials(this.service) };
+  }
+
+  attendanceHost() {
+    const u = SafeURL.https(this.store.config.campusSquare.attendance);
+    return u ? SafeURL.host(u) : null;
+  }
+
+  /** 隔離された環境でページのスクリプトを動かす */
+  async runIsolated(body, args = {}) {
+    const wc = this.wc;
+    if (!wc || wc.isDestroyed()) return null;
+    try { return await wc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code: wrap(body, args) }], true); } catch { return null; }
+  }
+
+  /**
+   * 「出席を登録」から開いたとき：ログインのあとの授業一覧で、その授業を選ぶ。
+   * 選んだ先（番号を入れる画面）の作りは、値を入れずに診断ログへ残す（アプリの中に番号のボタンを作るため）
+   */
+  async afterAttendance() {
+    const p = this.pendingAttendance;
+    if (!p) return;
+    let host = null;
+    try { host = new URL(this.wc.getURL()).hostname.toLowerCase(); } catch {}
+    if (host !== this.attendanceHost()) return;
+    if (Date.now() - p.at > 90e3) { this.pendingAttendance = null; return; }
+    const log = (m, ok) => this.store.diag('出席', m, ok);
+    if (p.stage === 'list') {
+      let list = null;
+      try { list = JSON.parse(await this.runIsolated(Scripts.attendanceList) ?? 'null'); } catch {}
+      if (!list?.list) return; // まだログインページ（自動ログインのあとに、もう一度ここへ来る）
+      const r = await this.runIsolated(Scripts.attendanceSelect, { args: p.args });
+      if (r === 'selected') { p.stage = 'selected'; this.setMessage('授業を選びました。先生が示した番号を選んで登録してください。'); }
+      else { this.pendingAttendance = null; this.setMessage('授業一覧からこの授業を選べませんでした。一覧から選んでください。'); }
+      log(`授業を選ぶ: ${r}`, r === 'selected');
+      return;
+    }
+    this.pendingAttendance = null;
+    const shape = await this.runIsolated(Scripts.attendanceShape);
+    log(`選んだ先のページの作り: ${shape}`, true);
   }
 
   /** 「ログイン情報を入力」ボタン用（押したときはボタンも押す） */

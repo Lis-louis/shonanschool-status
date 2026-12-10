@@ -321,3 +321,9 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; }
 /* 外のアプリ向けの API：作ったばかりの鍵（一度だけ見せる） */
 .apikey { padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 8%, transparent); margin: 6px 0; }
 .apikey-token { font-family: ui-monospace, Consolas, monospace; font-size: 13px; user-select: all; word-break: break-all; margin: 6px 0; }
+
+/* 出席登録（ホーム） */
+.attrow { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; background: color-mix(in srgb, var(--tint) 50%, transparent); margin-bottom: 6px; }
+.attrow .when { font-size: 12px; opacity: .75; white-space: nowrap; }
+.attrow .name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attrow.done .name { opacity: .7; font-weight: 500; }
