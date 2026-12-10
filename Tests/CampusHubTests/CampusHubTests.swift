@@ -176,15 +176,23 @@ import Testing
     }
 }
 
-@Suite struct RemovedMailTests {
-    /// メール連携があった版（0.3.x）の設定も読め、保存し直すとメールの項目が消える
-    @Test func oldConfigWithMailLoadsAndDropsMail() throws {
+@Suite struct MailConfigTests {
+    /// メール連携があった版（0.3.x）の設定も読める（知らない項目は無視し、知っている項目は残す。0.10.0 でメールを戻した）
+    @Test func oldConfigWithMailLoads() throws {
         var dict = try JSONSerialization.jsonObject(with: JSONEncoder().encode(DefaultConfig.university)) as! [String: Any]
         dict["mail"] = ["webURL": "https://mail.google.com/", "provider": "googleWorkspace", "googleClientID": "x"]
         let c = try JSONDecoder().decode(UniversityConfig.self, from: JSONSerialization.data(withJSONObject: dict))
+        #expect(c.mail.googleClientID == "x")
+        #expect(c.mail.searchQuery == MailConfig.defaultQuery)
+        #expect(c.moodleBaseURL == DefaultConfig.university.moodleBaseURL)
+    }
+
+    /// メールの項目が無い版（0.4.0〜0.9.x）の設定も読める
+    @Test func configWithoutMailLoads() throws {
+        var dict = try JSONSerialization.jsonObject(with: JSONEncoder().encode(DefaultConfig.university)) as! [String: Any]
+        dict["mail"] = nil
+        let c = try JSONDecoder().decode(UniversityConfig.self, from: JSONSerialization.data(withJSONObject: dict))
         #expect(c == DefaultConfig.university)
-        let again = try JSONSerialization.jsonObject(with: JSONEncoder().encode(c)) as! [String: Any]
-        #expect(again["mail"] == nil)
     }
 }
 
