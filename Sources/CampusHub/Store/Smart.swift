@@ -205,7 +205,13 @@ final class Smart {
     func classify() {
         enqueue { [weak self] in
             guard let self, self.ready, let snap = self.mail.value else { return }
-            func left() -> [MailMessage] { snap.messages.filter { $0.needsAI && self.ai[$0.id] == nil && self.bodies[$0.id] != nil } }
+            func left() -> [MailMessage] {
+                let done = self.ai, bodies = self.bodies
+                return snap.messages.filter { m in
+                    guard m.needsAI, done[m.id] == nil else { return false }
+                    return bodies[m.id] != nil
+                }
+            }
             var rest = left()
             guard !rest.isEmpty else { return }
             self.working = true; self.pending = rest.count; self.workError = nil
