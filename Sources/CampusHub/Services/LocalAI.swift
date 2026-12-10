@@ -283,7 +283,7 @@ enum LocalAI {
 
     /// 聞く。onDelta(本文, 考えた過程) に少しずつ渡す。body は API に送る JSON。最後に届いた finish_reason を返す（無ければ nil）
     @MainActor @discardableResult
-    static func chat(body: Data, onDelta: (String, String) -> Void) async throws -> String? {
+    static func chat(body: Data, toolCalls: AssistTools.Collector? = nil, onDelta: (String, String) -> Void) async throws -> String? {
         var req = URLRequest(url: url("/v1/chat/completions"))
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -304,16 +304,28 @@ enum LocalAI {
             if ev.done { break }
             if let f = ev.finish { finish = f }
             if !ev.content.isEmpty || !ev.reasoning.isEmpty { onDelta(ev.content, ev.reasoning) }
+            if let toolCalls, let tc = toolDeltas(line) { toolCalls.add(tc) }
         }
         return finish
     }
 
-    /// 送る JSON（Windows 版 winx.js の chat と同じ項目）
-    static func chatBody(model: String, messages: [[String: Any]], think: Bool, maxTokens: Int = 4096) throws -> Data {
-        try JSONSerialization.data(withJSONObject: [
+    /// text/event-stream の 1 行から、道具の呼び出しの切れ端（delta.tool_calls）を取り出す
+    static func toolDeltas(_ line: String) -> [[String: Any]]? {
+        guard line.hasPrefix("data:") else { return nil }
+        let d = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+        guard d != "[DONE]", let o = (try? JSONSerialization.jsonObject(with: Data(d.utf8))) as? [String: Any],
+              let delta = ((o["choices"] as? [[String: Any]])?.first?["delta"]) as? [String: Any] else { return nil }
+        return delta["tool_calls"] as? [[String: Any]]
+    }
+
+    /// 送る JSON（Windows 版 winx.js の chat と同じ項目）。tools を渡すと、AI が道具を呼べる
+    static func chatBody(model: String, messages: [[String: Any]], think: Bool, maxTokens: Int = 4096, tools: [[String: Any]]? = nil) throws -> Data {
+        var o: [String: Any] = [
             "model": model, "messages": messages, "stream": true, "max_tokens": maxTokens, "temperature": 0.3,
             "lisorizon_task": "chat", "chat_template_kwargs": ["enable_thinking": think],
-        ] as [String: Any])
+        ]
+        if let tools, !tools.isEmpty { o["tools"] = tools }
+        return try JSONSerialization.data(withJSONObject: o)
     }
 
     // MARK: - インストール

@@ -22,6 +22,8 @@ struct AssistTurn: Sendable, Equatable {
     /// data:image/jpeg;base64,…
     var image: String?
     var page: AssistPage?
+    /// 画面の切り抜きから OCR で読んだ文（OCR.swift）。画像があるときだけ使う
+    var ocr: String?
 }
 
 /// やりとりの 1 つ（質問か答え）
@@ -39,6 +41,10 @@ struct AssistEntry: Sendable, Identifiable {
     var error: String?
     var done = false
     var mode: AssistMode = .answer
+    /// 計算の道具で計算したもの（「式 = 答え」）
+    var calcs: [String] = []
+    /// 答えを待つあいだの様子（画面の文字を読んでいます…など）
+    var status: String?
     var model: String?
     var note: String?
     /// 聞き始めた時刻と、まだ読み込まれていないモデルで聞いたか（待ち時間の表示に使う）
@@ -47,6 +53,8 @@ struct AssistEntry: Sendable, Identifiable {
 
     /// 答えが届くまでの表示
     func waitingText(seconds: Int) -> String {
+        if let status { return status }
+        if !calcs.isEmpty { return "計算の結果を使って答えています…（\(seconds) 秒）" }
         if !reasoning.isEmpty { return "考えています…（\(reasoning.count) 字・\(seconds) 秒）" }
         if coldStart, let model { return "\(model) を読み込んでいます…（\(seconds) 秒。初めは少しかかります）" }
         return "読んでいます…（\(seconds) 秒）"
@@ -106,6 +114,15 @@ enum AssistPrompts {
         return c.isEmpty ? "" : "この問題は大学の授業「\(c)」のものです。その授業で習う考え方や用語に沿って答えてください。"
     }
 
+    /// 計算の道具を渡すときに足す一言（AssistTools.swift）
+    static let toolLine = "数値の計算がある問題では、暗算や筆算をせず、まず calc の道具を呼んで計算してください。答えには道具が返した数を使ってください。式を立てるのはあなた、計算は道具です。"
+
+    /// 画面の切り抜きから OCR で読んだ文を添える一言。読みまちがいがあるので、記号・数字は画像を正とする
+    static func ocrBlock(_ text: String) -> String {
+        let t = clipPage(text, max: 4000)
+        return t.isEmpty ? "" : "\n\n画面の文字（自動で読み取ったもの。読みまちがいがあるので、記号・数字・式は画像を正としてください）：\n---\n\(t)\n---"
+    }
+
     /// ページの文を、長すぎないように切る（空白の続きは縮める）
     static func clipPage(_ text: String, max: Int = maxPageChars) -> String {
         let t = text
@@ -126,12 +143,13 @@ enum AssistPrompts {
         }
         guard let image = turn.image else { return body }
         body += "\n\n（画面の切り抜きを添えます）"
+        if let ocr = turn.ocr { body += ocrBlock(ocr) }
         return [["type": "text", "text": body], ["type": "image_url", "image_url": ["url": image]]] as [[String: Any]]
     }
 
     /// やりとり全体を API の messages にする（答えが無い・失敗した質問は送らない。最後の質問は送る）
-    static func buildMessages(_ history: [AssistEntry], mode: AssistMode, course: String?) -> [[String: Any]] {
-        let system = [self.system(mode), courseLine(course)].filter { !$0.isEmpty }.joined(separator: "\n")
+    static func buildMessages(_ history: [AssistEntry], mode: AssistMode, course: String?, tools: Bool = false) -> [[String: Any]] {
+        let system = [tools ? toolLine : "", self.system(mode), courseLine(course)].filter { !$0.isEmpty }.joined(separator: "\n")
         var out: [[String: Any]] = [["role": "system", "content": system]]
         for (i, h) in history.enumerated() {
             switch h.role {

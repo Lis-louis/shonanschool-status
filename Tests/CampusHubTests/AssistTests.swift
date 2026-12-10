@@ -282,3 +282,70 @@ struct AssistEmptyAnswerTests {
         #expect(LocalAI.parseEvent(#"data: {"choices":[{"delta":{"content":"a"},"finish_reason":null}]}"#)?.finish == nil)
     }
 }
+
+/// 計算の道具（Windows 版 windows/test/tools.test.js と同じ例・同じ答え）
+@Suite struct CalcTests {
+    static let cases: [(String, String)] = [
+        ("3.7^3*0.17", "8.61101"), ("2^3^2", "512"), ("-2^2", "-4"), ("2pi", "6.28318530718"), ("sqrt(2)/2", "0.707106781187"),
+        ("nCr(10,3)", "120"), ("log(1000)", "3"), ("log(8,2)", "3"), ("sind(30)", "0.5"), ("１２×３÷４", "9"), ("0.1+0.2", "0.3"),
+        ("3(4+1)", "15"), ("fact(5)", "120"), ("1e-9*3", "3e-9"), ("max(1,500)", "500"), ("10%3", "1"), ("√2", "1.41421356237"),
+        ("2**10", "1024"), ("250000*1.023^7", "293136.193909"), ("1/3", "0.333333333333"), ("1e16+1", "1e+16"),
+    ]
+
+    @Test func sameAnswersAsWindows() throws {
+        for (e, want) in Self.cases { #expect(Calc.format(try Calc.evaluate(e)) == want, "\(e)") }
+    }
+
+    @Test func badExpressionsReturnText() {
+        for e in ["1/0", "2+", "foo(1)", "x+1", "sqrt(1,2)", "", String(repeating: "a", count: 600), "fact(171)", "(1+2"] {
+            #expect(Calc.run(e).hasPrefix("計算できませんでした："), "\(e)")
+        }
+        #expect(Calc.run(" 1+1 ") == "1+1 = 2")
+    }
+}
+
+@Suite struct AssistToolsTests {
+    @Test func textCallsKeepNestedParens() {
+        #expect(AssistTools.textCalls("calc(3.7^3 * 0.17) と calc(nCr(7, 2) * nCr(5, 2)) と calc(\"2+3\")") == ["3.7^3 * 0.17", "nCr(7, 2) * nCr(5, 2)", "2+3"])
+        #expect(AssistTools.textCalls("calc(1+(2").isEmpty)
+        #expect(AssistTools.textCalls("答えは 3").isEmpty)
+    }
+
+    @Test func collectorJoinsDeltas() {
+        let c = AssistTools.Collector()
+        c.add([["index": 0, "id": "c1", "function": ["name": "calc", "arguments": "{\"expr"]]])
+        c.add([["index": 0, "function": ["arguments": "ession\":\"2^10\"}"]]])
+        #expect(c.list == [.init(id: "c1", name: "calc", arguments: "{\"expression\":\"2^10\"}")])
+        #expect(AssistTools.run(name: "calc", arguments: c.list[0].arguments) == "2^10 = 1024")
+    }
+
+    @Test @MainActor func loopRunsToolsAndTextCalls() async throws {
+        var replies: [(String, [AssistTools.Collector.Call])] = [
+            ("", [.init(id: "c1", name: "calc", arguments: "{\"expression\":\"2^10\"}")]),
+            ("calc(3*7)", []),
+            ("答え：1024 と 21", []),
+        ]
+        var seen: [String] = []
+        var last: [[String: Any]] = []
+        let text = try await AssistTools.loop([["role": "user", "content": "q"]], once: { msgs in
+            last = msgs
+            return replies.removeFirst()
+        }, onCall: { seen.append($0) })
+        #expect(text == "答え：1024 と 21")
+        #expect(seen == ["2^10 = 1024", "3*7 = 21"])
+        #expect(last[2]["role"] as? String == "tool")
+        #expect(last[2]["content"] as? String == "2^10 = 1024")
+        #expect((last[4]["content"] as? String)?.contains("calc の結果：\n3*7 = 21") == true)
+    }
+
+    @Test func ocrTextIsAddedOnlyWithAnImage() {
+        let parts = AssistPrompts.userContent(AssistTurn(image: "data:image/png;base64,AAAA", ocr: "問1 1+1"), mode: .answer) as? [[String: Any]]
+        #expect((parts?[0]["text"] as? String)?.contains("画面の文字（自動で読み取ったもの。読みまちがいがあるので、記号・数字・式は画像を正としてください）：\n---\n問1 1+1\n---") == true)
+        #expect(AssistPrompts.userContent(AssistTurn(text: "q", ocr: "x"), mode: .answer) as? String == "q")
+    }
+
+    @Test func toolLineGoesFirst() {
+        let m = AssistPrompts.buildMessages([AssistEntry(role: .user, turn: AssistTurn(text: "q"))], mode: .answer, course: nil, tools: true)
+        #expect((m[0]["content"] as? String)?.hasPrefix(AssistPrompts.toolLine) == true)
+    }
+}

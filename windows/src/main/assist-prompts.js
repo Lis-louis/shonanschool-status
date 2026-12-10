@@ -41,6 +41,9 @@ const DEFAULT_QUESTION = {
   explain: 'この問題の解き方を教えてください。',
 };
 
+/** 計算の道具を渡すときに足す一言（assist-tools.js） */
+const TOOL_LINE = '数値の計算がある問題では、暗算や筆算をせず、まず calc の道具を呼んで計算してください。答えには道具が返した数を使ってください。式を立てるのはあなた、計算は道具です。';
+
 const normMode = m => (MODES.includes(m) ? m : 'answer');
 
 /** 授業に沿って説明するための一言（科目名が分かるときだけ） */
@@ -53,6 +56,12 @@ function courseLine(course) {
 function clipPage(text, max = MAX_PAGE_CHARS) {
   const t = String(text ?? '').replace(/[ \t ]+/g, ' ').replace(/\n\s*\n\s*\n+/g, '\n\n').trim();
   return t.length > max ? t.slice(0, max) + '\n…（長いので、ここまでにしました）' : t;
+}
+
+/** 画面の切り抜きから OCR で読んだ文（ocr.js）を添える一言。読みまちがいがあるので、記号・数字は画像を正とする */
+function ocrBlock(text) {
+  const t = clipPage(text, 4000);
+  return t ? `\n\n画面の文字（自動で読み取ったもの。読みまちがいがあるので、記号・数字・式は画像を正としてください）：\n---\n${t}\n---` : '';
 }
 
 /**
@@ -68,6 +77,7 @@ function userContent(turn, mode) {
     body += `\n\n${turn.page.selected ? '選んだ部分' : 'ページ'}${where ? `「${where}」` : ''}の文：\n---\n${clipPage(turn.page.text)}\n---`;
   }
   if (turn.image) body += '\n\n（画面の切り抜きを添えます）';
+  if (turn.image && turn.ocr) body += ocrBlock(turn.ocr);
   parts.push({ type: 'text', text: body });
   if (turn.image) parts.push({ type: 'image_url', image_url: { url: turn.image } });
   return parts.length === 1 && !turn.image ? body : parts;
@@ -77,9 +87,9 @@ function userContent(turn, mode) {
  * やりとり全体を API の messages にする。
  * history: [{ role:'user', text, image, page }, { role:'assistant', content, error }]（答えが無い・失敗したものは送らない）
  */
-function buildMessages(history, { mode, course } = {}) {
+function buildMessages(history, { mode, course, tools = false } = {}) {
   const m = normMode(mode);
-  const system = [SYSTEM[m], courseLine(course)].filter(Boolean).join('\n');
+  const system = [tools ? TOOL_LINE : '', SYSTEM[m], courseLine(course)].filter(Boolean).join('\n');
   const out = [{ role: 'system', content: system }];
   for (let i = 0; i < history.length; i++) {
     const h = history[i];
@@ -117,4 +127,4 @@ const FOLLOW_UPS = [
   { label: '別の解き方', text: '今とは別の考え方・解き方で説明してください。' },
 ];
 
-module.exports = { FOLLOW_UPS, MODES, SYSTEM, DEFAULT_QUESTION, MAX_PAGE_CHARS, normMode, courseLine, clipPage, userContent, buildMessages, guessCourse };
+module.exports = { FOLLOW_UPS, MODES, SYSTEM, TOOL_LINE, DEFAULT_QUESTION, MAX_PAGE_CHARS, normMode, courseLine, clipPage, ocrBlock, userContent, buildMessages, guessCourse };

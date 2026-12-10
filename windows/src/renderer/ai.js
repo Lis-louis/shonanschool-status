@@ -97,7 +97,11 @@ function aiView(h, i) {
     body = AIMD.render(h.content, { hideAnswers: h.mode === 'explain', open: opened.get(i) ?? new Set(), streaming: !h.done });
     if (!h.done) body += '<span class="cursor"></span>';
   } else if (!h.done) {
-    body = `<div class="thinking"><span class="spin"></span>${h.reasoning ? `考えています…（${h.reasoning.toLocaleString()} 字）` : '読んでいます…（はじめは AI の読み込みに少しかかります）'}</div>`;
+    body = `<div class="thinking"><span class="spin"></span>${h.status ? esc(h.status) : h.calcs?.length ? '計算の結果を使って答えています…' : h.reasoning ? `考えています…（${h.reasoning.toLocaleString()} 字）` : '読んでいます…（はじめは AI の読み込みに少しかかります）'}</div>`;
+  }
+  // 計算の道具で計算したもの（AI は式を立て、計算はアプリが正確に行った）
+  if (h.calcs?.length) {
+    body += `<details class="calcs"><summary>${icon('checklist')} 計算はアプリで正確に行いました（${h.calcs.length} 回）</summary>${h.calcs.map(c => `<div>${esc(c)}</div>`).join('')}</details>`;
   }
   if (h.note) body = `<div class="tiny">${icon('leaf')} ${esc(h.note)}</div>` + body;
   if (h.error) body += `<div class="err">${icon('triangle')}<span>${esc(h.error)}</span></div>`;

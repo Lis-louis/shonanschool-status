@@ -8,6 +8,8 @@ const path = require('node:path');
 const { app, BrowserWindow, desktopCapturer, globalShortcut, ipcMain, nativeImage, net, screen, shell } = require('electron');
 const WinX = require('./winx');
 const Prompts = require('./assist-prompts');
+const Tools = require('./assist-tools');
+const OCR = require('./ocr');
 
 const SHORTCUT = 'Control+Shift+Space';
 const SHORTCUT_LABEL = 'Ctrl+Shift+Space';
@@ -76,7 +78,7 @@ class Assist {
       model: WinX.modelOrder(this.winx)[0] ?? null, courses, course: this.course,
       history: this.history.map(h => (h.role === 'user'
         ? { role: 'user', text: h.text, thumb: h.thumb ?? null, page: h.page ? { title: h.page.title, host: h.page.host, chars: h.page.text.length, selected: !!h.page.selected } : null, course: h.course ?? null }
-        : { role: 'assistant', content: h.content, reasoning: h.reasoning.length, error: h.error ?? null, done: !!h.done, mode: h.mode, model: h.model ?? null, note: h.note ?? null })),
+        : { role: 'assistant', content: h.content, reasoning: h.reasoning.length, error: h.error ?? null, done: !!h.done, mode: h.mode, model: h.model ?? null, note: h.note ?? null, calcs: h.calcs ?? [], status: h.status ?? null })),
       busy: this.busy, followUps: Prompts.FOLLOW_UPS,
     };
   }
@@ -387,7 +389,7 @@ class Assist {
     const text = String(turn.text ?? '').trim().slice(0, 4000);
     if (!text && !turn.image && !turn.page) return;
     const mode = Prompts.normMode(this.store.prefs.aiMode);
-    const user = { role: 'user', text, image: turn.image ?? null, thumb: turn.thumb ?? null, page: turn.page ?? null, course: null };
+    const user = { role: 'user', text, image: turn.image ?? null, thumb: turn.thumb ?? null, page: turn.page ?? null, course: null, ocr: null };
     // 授業：選んだもの → このページから見つけたもの → それまでの質問で使ったもの
     user.course = this.course === '-' ? null : this.course || turn.course || [...this.history].reverse().find(h => h.course)?.course || null;
     const answer = { role: 'assistant', content: '', reasoning: '', error: null, done: false, mode };
@@ -406,21 +408,37 @@ class Assist {
       // 今の空きメモリで動くいちばん賢いモデルから。メモリが足りずに断られた・降ろされたら、1 つ軽いモデルで聞き直す
       const order = WinX.modelOrder(this.winx);
       if (!order.length) throw new Error('返答に使うモデルがありません。この窓の上の「モデルを入れる」から入れてください');
-      const messages = Prompts.buildMessages(this.history.slice(0, -1), { mode, course: user.course });
+      // 画面の切り抜きは、OCR で読んだ文も添える（小さいモデルが細かい文字を読みまちがえないように。読めなければ画像だけ）
+      if (user.image && user.ocr == null) {
+        answer.status = '画面の文字を読んでいます…';
+        this.emit();
+        user.ocr = await OCR.recognizeDataURL(user.image).catch(() => '');
+        answer.status = null;
+      }
+      const base = Prompts.buildMessages(this.history.slice(0, -1), { mode, course: user.course, tools: true });
       for (const [i, model] of order.entries()) {
         answer.model = WinX.tierTitle(model);
         answer.content = '';
         answer.reasoning = '';
+        answer.calcs = [];
         this.emit();
         try {
-          const finish = await WinX.chat({ model, messages, think: !!this.store.prefs.aiThink }, {
-            signal: this.abort.signal,
-            onDelta: d => {
-              answer.content += d.content;
-              answer.reasoning += d.reasoning;
-              if (Date.now() - last > 80) { last = Date.now(); this.emit(); }
-            },
-          });
+          // 計算はアプリの道具で行う（AI は式を立てるだけ）。道具を呼んだら、計算の結果を返して続きを書いてもらう
+          let finish = null;
+          await Tools.loop(base.slice(), async messages => {
+            answer.content = '';
+            const toolCalls = [];
+            finish = await WinX.chat({ model, messages, think: !!this.store.prefs.aiThink, tools: Tools.TOOLS }, {
+              signal: this.abort.signal,
+              toolCalls,
+              onDelta: d => {
+                answer.content += d.content;
+                answer.reasoning += d.reasoning;
+                if (Date.now() - last > 80) { last = Date.now(); this.emit(); }
+              },
+            });
+            return { content: answer.content, toolCalls };
+          }, c => { answer.calcs.push(c.result); this.emit(); });
           // 答えが空：途中で降ろされたなら軽いモデルで聞き直す（考えるのに字数を使い切ったなら、聞き直さずに伝える）
           if (!answer.content.trim()) throw WinX.emptyAnswer(finish);
           break;

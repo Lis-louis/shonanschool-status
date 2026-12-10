@@ -203,6 +203,18 @@ private struct EntryView: View {
                 }
             }
             AnswerBlocks(blocks: AnswerFormat.blocks(entry.content, explain: entry.mode == .explain), streaming: !entry.done)
+            // 計算の道具で計算したもの（AI は式を立て、計算はアプリが正確に行った）
+            if !entry.calcs.isEmpty {
+                DisclosureGroup {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(Array(entry.calcs.enumerated()), id: \.offset) { _, c in
+                            Text(c).font(.caption.monospaced()).textSelection(.enabled)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                } label: {
+                    Label("計算はアプリで正確に行いました（\(entry.calcs.count) 回）", systemImage: "checklist").font(.caption).foregroundStyle(p.subtle)
+                }
+            }
             // 最後の答えが終わっていて失敗していなければ、文字を打たずに続けて聞けるボタン
             if isLast, entry.done, !entry.content.isEmpty, entry.error == nil, !store.assist.busy {
                 HStack(spacing: 6) {

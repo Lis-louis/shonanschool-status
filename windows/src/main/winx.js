@@ -249,15 +249,17 @@ function feedSSE(rest, chunk) {
 }
 
 /**
- * 聞く。onDelta({ content, reasoning }) に少しずつ渡す
- * @param {{ model: string, messages: any[], think?: boolean, maxTokens?: number }} req
+ * 聞く。onDelta({ content, reasoning }) に少しずつ渡す。
+ * tools（OpenAI の形）を渡すと、AI が道具を呼んだとき toolCalls（配列）に入れる（少しずつ届く名前・引数をつなげる）
+ * @param {{ model: string, messages: any[], think?: boolean, maxTokens?: number, tools?: any[] }} req
  */
-async function chat({ model, messages, think = true, maxTokens = 4096 }, { signal, onDelta }) {
+async function chat({ model, messages, think = true, maxTokens = 4096, tools = null }, { signal, onDelta, toolCalls = null }) {
   const r = await fetch(base() + '/v1/chat/completions', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
     body: JSON.stringify({
       model, messages, stream: true, max_tokens: maxTokens, temperature: 0.3, lisorizon_task: 'chat',
       chat_template_kwargs: { enable_thinking: !!think },
+      ...(tools?.length ? { tools } : {}),
     }),
   });
   if (!r.ok) throw await apiError(r);
@@ -271,10 +273,22 @@ async function chat({ model, messages, think = true, maxTokens = 4096 }, { signa
       const d = ev.choices?.[0]?.delta ?? {};
       if (ev.choices?.[0]?.finish_reason) finish = ev.choices[0].finish_reason;
       if (d.content || d.reasoning_content) onDelta({ content: d.content ?? '', reasoning: d.reasoning_content ?? '' });
+      if (toolCalls && Array.isArray(d.tool_calls)) addToolCalls(toolCalls, d.tool_calls);
     }
     if (f.done) break;
   }
   return finish;
+}
+
+/** 少しずつ届く道具の呼び出し（index ごとに id・名前・引数の切れ端）をつなげる */
+function addToolCalls(into, deltas) {
+  for (const [n, t] of deltas.entries()) {
+    const i = Number.isInteger(t.index) ? t.index : n;
+    const cur = (into[i] ??= { id: '', type: 'function', function: { name: '', arguments: '' } });
+    if (t.id) cur.id = t.id;
+    if (t.function?.name) cur.function.name += t.function.name;
+    if (t.function?.arguments) cur.function.arguments += t.function.arguments;
+  }
 }
 
 /**
@@ -366,6 +380,7 @@ function ensureShortcuts(exe, { desktop, writeLink }) {
 }
 
 module.exports = {
+  addToolCalls,
   ensureShortcuts, parseInstallLocation, forgetInstallDir,
   REPO, RELEASES_PAGE, DEFAULT_PORT, port, exePath, status, start, openApp, TIERS, tiersFor, tierPlan, modelOrder, modelsOnDisk, tierTitle, isMemoryError, retryNote, emptyAnswer, pull,
   errorText, feedSSE, chat, pickInstaller, install,

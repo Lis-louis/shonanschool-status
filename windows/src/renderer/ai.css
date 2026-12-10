@@ -61,3 +61,10 @@ body.aiwin { display: flex; flex-direction: column; height: 100vh; overflow: hid
 .aiwin footer .foot > span.tiny { flex: none; overflow: visible; }
 .aiwin footer .foot .switch span { flex: none; }
 .aiwin .note { font-size: 11px; color: var(--subtle); }
+
+/* 計算の道具で計算したもの */
+.calcs { margin-top: 8px; font-size: 12px; color: var(--subtle); }
+.calcs summary { cursor: pointer; display: flex; align-items: center; gap: 4px; list-style: none; }
+.calcs summary::-webkit-details-marker { display: none; }
+.calcs summary svg { width: 13px; height: 13px; }
+.calcs div { font-family: Consolas, monospace; padding: 2px 0 2px 18px; word-break: break-all; }

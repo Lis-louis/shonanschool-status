@@ -409,19 +409,38 @@ final class Assist {
                 // 今の空きメモリで動くいちばん賢いモデルから。メモリが足りずに断られた・降ろされたら、1 つ軽いモデルで聞き直す
                 let order = LocalAI.modelOrder(models)
                 guard !order.isEmpty else { throw LocalAI.Failure(message: "返答に使うモデルがありません。この窓の上の「モデルを入れる」から入れてください") }
-                let messages = AssistPrompts.buildMessages(Array(history.dropLast()), mode: mode, course: course)
+                // 画面の切り抜きは、OCR で読んだ文も添える（小さいモデルが細かい文字を読みまちがえないように。読めなければ画像だけ）
+                let u = idx - 1
+                if let image = history[u].turn.image, history[u].turn.ocr == nil {
+                    history[idx].status = "画面の文字を読んでいます…"
+                    history[u].turn.ocr = await OCR.recognize(dataURL: image)
+                    if idx < history.count { history[idx].status = nil }
+                }
+                let messages = AssistPrompts.buildMessages(Array(history.dropLast()), mode: mode, course: course, tools: true)
                 for (i, model) in order.enumerated() {
                     history[idx].model = LocalAI.title(of: model)
                     history[idx].coldStart = !models.contains { $0.id == model && ["loaded", "busy"].contains($0.state) }
                     history[idx].content = ""
                     history[idx].reasoning = ""
+                    history[idx].calcs = []
                     do {
-                        let body = try LocalAI.chatBody(model: model, messages: messages, think: think)
-                        let finish = try await LocalAI.chat(body: body) { [weak self] c, r in
+                        // 計算はアプリの道具で行う（AI は式を立てるだけ）。道具を呼んだら、計算の結果を返して続きを書いてもらう
+                        var finish: String?
+                        _ = try await AssistTools.loop(messages, once: { [weak self] msgs in
+                            guard let self, idx < self.history.count else { throw CancellationError() }
+                            self.history[idx].content = ""
+                            let calls = AssistTools.Collector()
+                            let body = try LocalAI.chatBody(model: model, messages: msgs, think: think, tools: AssistTools.tools)
+                            finish = try await LocalAI.chat(body: body, toolCalls: calls) { [weak self] c, r in
+                                guard let self, idx < self.history.count else { return }
+                                self.history[idx].content += c
+                                self.history[idx].reasoning += r
+                            }
+                            return (self.history[idx].content, calls.list)
+                        }, onCall: { [weak self] result in
                             guard let self, idx < self.history.count else { return }
-                            self.history[idx].content += c
-                            self.history[idx].reasoning += r
-                        }
+                            self.history[idx].calcs.append(result)
+                        })
                         // 答えが空：途中で降ろされたなら軽いモデルで聞き直す（考えるのに字数を使い切ったなら、聞き直さずに伝える）
                         if history[idx].content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { throw LocalAI.emptyAnswer(finish: finish) }
                         break
