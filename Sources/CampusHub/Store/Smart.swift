@@ -201,18 +201,19 @@ final class Smart {
         return text
     }
 
+    /// AI がまだ読んでいない、本文を取ってある大学・Moodle のメール
+    private func unread(_ snap: MailSnapshot) -> [MailMessage] {
+        snap.messages.filter { m in
+            guard m.needsAI, ai[m.id] == nil else { return false }
+            return bodies[m.id] != nil
+        }
+    }
+
     /// まだ AI が読んでいない大学・Moodle のメールを、3 通ずつ読ませる
     func classify() {
         enqueue { [weak self] in
             guard let self, self.ready, let snap = self.mail.value else { return }
-            func left() -> [MailMessage] {
-                let done = self.ai, bodies = self.bodies
-                return snap.messages.filter { m in
-                    guard m.needsAI, done[m.id] == nil else { return false }
-                    return bodies[m.id] != nil
-                }
-            }
-            var rest = left()
+            var rest = self.unread(snap)
             guard !rest.isEmpty else { return }
             self.working = true; self.pending = rest.count; self.workError = nil
             defer { self.working = false }
@@ -231,7 +232,7 @@ final class Smart {
                     self.workError = error.localizedDescription
                     return
                 }
-                rest = left()
+                rest = self.unread(snap)
                 self.pending = rest.count
             }
             self.store?.diag("AI", "メールを整理しました（\(ok)通\(ng > 0 ? "・読めなかった \(ng)通" : "")）")
