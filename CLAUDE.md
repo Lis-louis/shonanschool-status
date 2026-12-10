@@ -20,12 +20,29 @@
   裏でダウンロード → 画面上部に「再起動して更新」（`app.js` の `updateBanner`）。押さなくても終了時に入れ替わる。
 - 0.3.0 で導入。0.2.0 以前は自動更新がないので、利用者は一度だけ手で入れ直す必要がある。
 
-## メール連携の終了（0.4.0・2026-12-03）
+## メール連携の終了（0.4.0・2026-12-03。0.10.0 で AI を使う人向けに戻した → 次の節）
 
 - 大学メール（Gmail）の連携は、新しく作る別のアプリに載せるため、両方の版から削除した。フォームの控えメールでの回答済み判定（`formReceipt`）もなくなった。
 - 以前の版が保存した Google の情報（シークレット・トークン・設定のメール項目）は、更新後の初回起動で一度だけ端末から消す
   （Mac `AppStore.removeMailData`・`LegacyGoogleSecrets`／Windows `store.js` の `removeMailData`・`deleteLegacyGoogleSecrets`）。Google 側の許可は取り消さない。
 - `TodoCard` は `Views/TodoView.swift`、`DateExtractor` は `Services/DateExtractor.swift` に移した（Moodle で使うため）。
+
+## AI で整理する：メールの復活・フォームの回答確認・今日のタスク（0.10.0・2026-12-10）
+
+- 依頼：AI（lisorizon-winX／lisorizon-MLX）をつないでいる人向けに、メールの復活・Google フォームの回答の確認・「これをやったほうがいい」今日のタスク。
+- 決めたこと（利用者に確かめた・2026-12-10）：メールはキャンパスハブに戻す（0.4.0 の「別のアプリに載せる」はやめた）／Google のログインは**使う人が自分の Google Cloud でクライアントを作る**（以前と同じ。作者の Cloud に 1 つ登録する方式ではない）／
+  **AI が無い人には出さない**（言葉で仕分ける・決まった形の今日のタスクなどの代わりも出さず、lisorizon を入れてもらう案内 `aiInvite`／`AIInviteCard` を出す。WinX を入れてほしいため）／両方の版。
+- 使えるか（`ready`）＝「AI に聞く」がオン・lisorizon が入っている・返答用の 3 つのモデルのどれかがある。Windows `smart.js` の `Smart.ready`／Mac `Store/Smart.swift` の `Smart.ready`。
+- 作り（Windows）：`main/google.js`（OAuth・Gmail。本文 `body` は text/plain 優先、引用行を除いて 4000 字まで）、`main/mail-ai.js`（指示・答えの読み取り）、`main/smart.js`（裏の待ち行列・メール・控え・今日のタスク）、
+  `renderer/logic.js` の `TodayPlan`、`app.js` の `mailView`・`todayCard`・`aiInvite`・`gmailSettings`。試験は `test/smart.test.js`。
+- 作り（Mac）：`Services/Google/`（GoogleAuth・GmailClient）、`Services/MailAI.swift`、`Store/Smart.swift`（`askTask`・`taskQuestion` もここ）、`Models/Domain.swift` の `TodayPlan`・`MailMessage`・`MailAIResult`、`Views/MailView.swift`。試験は `MailAITests`。
+- **指示の文は両方で同じ**（`mail-ai.js` の MAIL_SYSTEM・RECEIPT_SYSTEM・TODAY_SYSTEM ⇔ `MailAI.swift`、`main.js` の TASK_QUESTION ⇔ `AppStore.taskQuestion`）。node で同じことを確かめた。変えるときは両方。
+- まちがいを防ぐ決まり：期限は AI の「M/D」と月日が合う日付が本文にあるときだけ（`verifiedDue`、時刻も本文から）／分類・番号は決まったものだけ／今日のタスクの**順番はアプリ**（`TodayPlan`：期限切れ・督促 → 24 時間 → 3 日 → もう出せる → そのほか → 締切なし、5 件）、AI はひとことだけで、日付の入ったひとことは捨てる／控えの照合は締切の 21 日前〜1 日後に届いたものだけ。
+- AI は裏で 1 つずつ、いちばん軽いモデル・考える時間なし。AI に聞くの窓で聞いているあいだは待つ。メールは 40 通取り、AI が読むのは大学・Moodle からの新しい 25 通まで（3 通ずつ）。本文と AI の結果はメモリだけ（保存しない）。
+- 0.4.0 で入れた「以前の Google の情報を消す」処理は残した。クライアントを保存するときに消し終わった印を付ける（Mac `markMailDataRemoved`）ので、新しく入れたものは消えない。
+- 2026-12-10 に Windows の実機（lisorizon-winX・Gemma 4 E2B）で、サンプルのメールの分類と期限（12/15 17:00 を本文で確かめて採用）、今日のタスクのひとことが出ることを確かめた。Mac は GitHub の Mac で `swift build`・`swift test`。
+- **未確認**：実際の大学の Gmail での連携・分類（Google Cloud のクライアントがこの PC に無い）／フォームの控えメールでの回答済み（実物で）／「取りかかり方」を Moodle の課題で／
+  Mac の実機すべて（メール画面・今日のタスク・設定のカード・取りかかり方・lisorizon-MLX での答え）。
 
 ## 起動の演出（0.5.0・2026-12-03）
 

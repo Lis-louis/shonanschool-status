@@ -164,6 +164,21 @@ Ask a local AI running on your own computer about a question you are stuck on: [
 - Two modes: **Answer only**, and **How to solve** (key point → hint → steps → answer, with the answer hidden until clicked).
 - Everything goes only to lisorizon-winX on 127.0.0.1; nothing leaves the PC, and the conversation is not saved. AI can be wrong — follow your instructor's rules on using AI.
 
+## AI organizer: mail, today's tasks, form answer check (0.10.0+)
+
+These features are only for people who have the local AI installed (lisorizon-winX on Windows, lisorizon-MLX on Mac). Without it, the app shows **an invitation to install the AI** instead (no keyword-only fallback).
+
+- **University mail** (sidebar "Mail" and Home): the AI reads mail from the university and Moodle, sorts it (action needed / class changes / exams / Moodle / events / notices / other) and writes **what it is, what to do, and the deadline**. Action items go to "To do"; dated ones go to the calendar.
+- **Form answer check**: a Google Forms "copy of your response" mail marks that form assignment as answered (exact title match, otherwise the AI matches them; only receipts near the deadline count).
+- **Today's tasks** (top of Home): up to 5 items. **The app decides the order** (overdue → within 24 h → within 3 days → can submit now → other → no deadline); the AI adds a short tip using your free time from the timetable.
+- **How to start**: the "How to start" button on a to-do opens the assignment page and asks the AI for what to submit, the steps, a time estimate and cautions (not the answer).
+
+Safety: a deadline picked by the AI is used only when the same date is written in the mail. Tips containing dates are dropped. Mail bodies and AI results stay in memory and are never saved; the AI runs only on this PC (127.0.0.1).
+
+### Mail (Gmail) setup
+
+Each user creates their own Google Cloud OAuth client once: create a project, enable the **Gmail API**, create the OAuth consent screen (External, Testing) and **add your university address as a test user**, create an OAuth client ID of type **Desktop app**, then enter the client ID and secret in **Settings → Mail (Gmail)** and press **Sign in with Google**. Access is read-only (gmail.readonly).
+
 ## Safety and privacy
 
 - Your ID and password are stored only in the OS's secure storage, never in code, settings files, or logs.
@@ -281,7 +296,7 @@ scripts/                  build scripts for the Mac .app and Windows .exe
 | Mac version (SwiftUI) | Done (installer or build it yourself; notifies you of new versions) |
 | Windows version (Electron) | Done (installer and automatic updates) |
 | Moodle / Campus Square sign-in and reading | Done |
-| University mail (Gmail) connection | Ended in 0.4.0 (Google data saved by earlier versions is deleted from the device on first launch after updating) |
+| University mail (Gmail) connection | Back in 0.10.0 for people using the local AI (AI sorting, form answer check, today's tasks) |
 | Distributing the Mac installer (.pkg) | Yes (no Apple signature; resumed in 0.6.1) |
 
 ### Unconfirmed and estimated values
