@@ -18,7 +18,12 @@ permissions:
 
 jobs:
   check:
-    runs-on: macos-latest
+    # Apple シリコンの機械は割り当てられずに打ち切られることがあるので、Intel でも同時に確かめる（どちらかが通れば分かる）
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
       - uses: maxim-lobanov/setup-xcode@v1
