@@ -142,6 +142,26 @@ sisd\`）で確かめた：/S でもスタート メニューとデスクトッ�
     `$…$` の中に日本語があれば数式にしない（お金の $）、コード（`…`）の中は変えない。番号つきの手順は AI の番号のまま（Mac `.list(start:)`／Windows `<ol start>`）。
   - 時間割が月〜金だけなのは、大学の時間割の表に土曜の列が無いため（不具合ではない）。
 
+## AI に聞くの精度（2026-12-10）
+
+- 依頼：AI の答えの精度を上げたい。lisorizon 側にスキルを足しているので、それを使ってもよい。Mac と Windows のやり方のちがいも確かめる。
+- 測り方：`bench/ai`（問題 24 問・採点・`render.ps1` で問題を画像に）。アプリと同じ指示（assist-prompts.js）で、lisorizon-winX・lisorizon-MLX のどちらにも使える
+  （`node bench/ai/run.js --models <モデル> [--tools] [--mode explain] [--image|--ocr] [--system 指示.txt] [--out 結果.json]`、`--rescore` で数え直し）。送る先は 127.0.0.1 だけ。
+- 入れたもの（両方の版）：
+  - **計算の道具** `calc`（Windows `calc.js`／Mac `Services/Calc.swift`。eval・NSExpression は使わない、同じ例で同じ答え）。AI は式を立て、計算はアプリ。
+    lisorizon の `tools` で呼ばれたとき・文で `calc(式)` と書いたとき・式だけを答えにしたとき（`bareExprs`）のどれも計算して返す（`assist-tools.js`／`AssistTools.swift`）。指示の先頭に `TOOL_LINE`。
+  - **計算の確かめ**：答えの中の「式 = 数」を計算し直し、まちがっていれば正しい結果を返して答え直してもらう（`wrongEquations`。丸め・「約」は許す。三角関数は度・ラジアンの取りちがえがあるので確かめない）。
+  - **画面の切り抜きに OCR の文を添える**（Windows `ocr.js`：Windows PowerShell 5.1 から Windows.Media.Ocr（日本語）、1 枚 6 秒ほど／Mac `Services/OCR.swift`：Vision）。記号は OCR がまちがえるので「画像を正とする」と伝える。
+  - 答えの下に「計算はアプリで正確に行いました（N 回）」。
+- 結果（Windows・CPU で動く lisorizon-winX 0.1.8、答えだけ、24 問）：
+  E4B 46% → 道具 58% → 式だけの答えも計算 67%／12B 50% → 道具 63%／E2B 道具 58%。選ぶ問題（知識）はもとから 7/7 で、伸びたのは計算。
+  「途中の考え方を書いてから【答え】」の指示は E4B で 50% に下がった（道具を呼ばずに自分で計算する）ので入れていない。「よく考えてから答える」は正しくなるが CPU では 1 問 40〜100 秒。
+- lisorizon のスキル（2026-12-10 に確かめた）：lisorizon-winX の windows-port ブランチ（36f4bff・未リリース）に、Claude の Agent Skills と同じ形の SKILL.md（`%LOCALAPPDATA%\lisorizon-winX\skills`）。
+  使うのは lisorizon のアプリと CLI の会話（`use_skill`・`/名前`）だけで、**API（/v1/chat/completions）には出てこない**。lisorizon-MLX にはまだ無い。
+  そのため、キャンパスハブの精度の工夫はアプリの中（指示・道具・OCR）で行い、スキルには頼っていない。
+- Mac と Windows のちがい：OCR（Vision ⇔ Windows.Media.Ocr）／埋め込み（`/v1/embeddings` は MLX だけ）／道具の呼び出し（winX は Gemma 4 で呼べることを確かめた。MLX は未確認）／lisorizon-winX は GPU が無い PC では CPU で動く。
+- **未確認**：Mac の実機（MLX で道具が呼ばれるか・Vision の OCR・答えの表示）、Windows のアプリの画面で「計算はアプリで…」が出ること。
+
 ## Mac で確認が必要な変更（Windows 上で書いたもの）
 
 以下の Swift の変更は Windows 上で書いたもの。2026-11-24 に Mac で `swift build`・`swift test`（38件）・`scripts/build-app.sh` が通り、
