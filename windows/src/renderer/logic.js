@@ -127,9 +127,21 @@ const Timetable = {
 const alnum = s => (String(s).match(/[a-z0-9]+/g) || []).join(',');
 
 const SubmissionStatus = {
-  label: s => ({ submitted: '提出済み', notOpenYet: '受付開始前', form: 'フォーム（提出は要確認）' }[s] ?? null),
-  isDone: s => s === 'submitted',
+  label: s => ({ submitted: '提出済み', notOpenYet: '受付開始前', form: 'フォーム（提出は要確認）', formReceipt: 'フォーム回答済み（控えメールあり）' }[s] ?? null),
+  isDone: s => s === 'submitted' || s === 'formReceipt',
 };
+
+/** メールの分類（AI が付ける。main/mail-ai.js の CATEGORIES と同じ） */
+const MailCategory = {
+  all: ['action', 'classChange', 'exam', 'moodle', 'event', 'info', 'other'],
+  label: c => ({ action: '要対応・締切', classChange: '休講・授業変更', exam: '試験・レポート', moodle: 'Moodle通知', event: '行事・説明会', info: '大学からのお知らせ', other: 'その他' }[c] ?? 'AI が読んでいます'),
+  icon: c => ({ action: 'alertCircle', classChange: 'calAlert', exam: 'pencil', moodle: 'book', event: 'people', info: 'building', other: 'mail' }[c] ?? 'sparkles'),
+};
+
+function gmailURL(S, m) {
+  const user = S.mail?.value?.email ?? S.config.mail?.address ?? '';
+  return `https://mail.google.com/mail/u/?authuser=${encodeURIComponent(user)}#all/${encodeURIComponent(m.threadId)}`;
+}
 
 // MARK: - 状態から求めるもの
 
@@ -207,7 +219,7 @@ function cancelledBefore(course, due, list, now = Date.now(), code = null) {
       || (core.length >= 3 && Timetable.courseKey(x.text).replace(/\([^)]*\)/g, '').includes(core)))) ?? null;
 }
 
-/** Moodle の未完了課題。
+/** Moodle の未完了課題 ＋ AI がメールで見つけた要対応。
  *  thisWeek: true（ホーム）のときは、受付開始前のものと、あと8日以上先のものを出さない。
  *  ただし先の締切でも、もう提出できるもの・締切までに休講があるもの（早めに出ている課題）は出す */
 function todos(S, includeDone = false, now = Date.now(), { thisWeek = false } = {}) {
@@ -237,7 +249,7 @@ function todos(S, includeDone = false, now = Date.now(), { thisWeek = false } = 
     else reason = overdue ? '期限を過ぎていますが、Moodle上でまだ完了していません' : 'Moodleで未提出・未完了';
     if (early) reason = early + (d.status === 'form' ? '（外部フォーム。済んだらチェック）' : '');
     items.push({
-      id: d.id, title: d.title, detail: d.course, due: d.due,
+      id: d.id, title: d.title, detail: d.course, due: d.due, source: 'moodle',
       url: d.formURL ?? d.url ?? moodleURL(S, '/calendar/view.php?view=upcoming'), reason,
       overdueHint: overdue && d.needsAction && d.status !== 'form' && d.status !== 'notOpenYet',
     });
@@ -246,10 +258,25 @@ function todos(S, includeDone = false, now = Date.now(), { thisWeek = false } = 
   for (const f of S.moodle.value?.forms ?? []) {
     if (!f.recent || SubmissionStatus.isDone(f.status)) continue;
     items.push({
-      id: f.id, title: f.title, detail: f.course, due: null, url: f.formURL ?? f.url,
+      id: f.id, title: f.title, detail: f.course, due: null, source: 'moodle', url: f.formURL ?? f.url,
       reason: '外部フォームです（締切の記載なし）。提出したかはアプリから分からないので、済んだらチェックしてください',
       overdueHint: false,
     });
+  }
+  // AI がメールで見つけた、学生がすること（AI を使えるときだけ。分類の付いていないメールは出さない）
+  if (S.aiReady) {
+    for (const m of S.mail?.value?.messages ?? []) {
+      const a = m.ai;
+      if (!a || a.category !== 'action') continue;
+      if (a.due != null && a.due < now - 14 * DAY) continue;
+      if (a.due == null && m.date < now - 21 * DAY) continue;
+      if (thisWeek && a.due != null && Math.floor((a.due - now) / DAY) > WEEK_DAYS) continue;
+      items.push({
+        id: 'mail-' + m.id, title: a.todo || m.subject, detail: `メール：${m.subject}`, due: a.due, source: 'mail',
+        url: gmailURL(S, m), reason: a.overdue ? `督促・未完了の知らせです（${m.from}）` : `${m.from} からのメール（AI が見つけたこと）`,
+        overdueHint: !!a.overdue,
+      });
+    }
   }
   const out = includeDone ? items : items.filter(i => !done.has(i.id));
   return out.sort((a, b) => {
@@ -261,7 +288,61 @@ function todos(S, includeDone = false, now = Date.now(), { thisWeek = false } = 
   });
 }
 
-/** その日の予定（授業・Moodleの予定・締切） */
+// MARK: - 今日のタスク（AI を使えるときだけ。順番はここで決め、AI はひとこと添えるだけ）
+
+const TodayPlan = {
+  MAX: 5,
+  /** 急ぐ順の段：0 期限切れ・督促 → 1 24 時間以内 → 2 3 日以内 → 3 もう出せる（未提出・フォーム） → 4 そのほか締切つき → 5 締切の記載なし */
+  tier(t, now = Date.now()) {
+    if (t.overdueHint || (t.due != null && t.due < now)) return 0;
+    if (t.due != null && t.due < now + DAY) return 1;
+    if (t.due != null && t.due < now + 3 * DAY) return 2;
+    if (t.due != null && /まだ提出していません|もう提出できます|外部フォーム/.test(t.reason)) return 3;
+    if (t.due != null) return 4;
+    return 5;
+  },
+  /** やること（今週の分・未完了）から、今日やるとよいものを最大 MAX 件 */
+  pick(items, now = Date.now()) {
+    return items.map((t, i) => ({ t, i, k: TodayPlan.tier(t, now) }))
+      .sort((a, b) => a.k - b.k || a.i - b.i).slice(0, TodayPlan.MAX).map(x => ({ ...x.t, tier: x.k }));
+  },
+  /** 「09:00-10:30」→ [分, 分]。読めなければ null */
+  range(s) {
+    const m = String(s ?? '').normalize('NFKC').match(/(\d{1,2})[:：](\d{2})\s*[~〜～\-－ー]\s*(\d{1,2})[:：](\d{2})/);
+    return m ? [Number(m[1]) * 60 + Number(m[2]), Number(m[3]) * 60 + Number(m[4])] : null;
+  },
+  /**
+   * 今日の空き時間（今から 21 時まで、授業のあいだの 45 分以上）。[{ start, end }]（ミリ秒）
+   * 授業の時刻は、時間割の見出しの時刻 → 設定の時限の時刻（API と同じ）
+   */
+  slots(tt, periodTimes, now = Date.now()) {
+    const day = Timetable.dayChar(now);
+    const base = startOfDay(now);
+    const busy = [];
+    for (const p of tt?.periods ?? []) {
+      const text = String(p.byDay?.[day] ?? '').trim();
+      if (!text || text === '-' || text === '－' || text.includes('休講')) continue;
+      const n = (String(p.label ?? '').normalize('NFKC').match(/\d+/) ?? [])[0];
+      const r = TodayPlan.range(p.label) ?? (n != null ? TodayPlan.range(periodTimes?.[n]) : null);
+      if (r) busy.push(r);
+    }
+    busy.sort((a, b) => a[0] - b[0]);
+    const nowMin = Math.ceil((now - base) / 60000);
+    const end = 21 * 60;
+    const out = [];
+    let cur = nowMin;
+    for (const [s, e] of busy) {
+      if (s - cur >= 45 && cur < end) out.push([cur, Math.min(s, end)]);
+      cur = Math.max(cur, e);
+    }
+    if (end - cur >= 45) out.push([cur, end]);
+    return out.map(([s, e]) => ({ start: base + s * 60000, end: base + e * 60000 }));
+  },
+  /** 今日のタスクの組み合わせ（AI のひとことを作り直すかどうかに使う） */
+  key: (items, now = Date.now()) => `${startOfDay(now)}|` + items.map(t => t.id).join(','),
+};
+
+/** その日の予定（授業・Moodleの予定・締切・AI がメールで見つけた期限） */
 function calendarItems(S, day) {
   const items = [];
   const tt = S.campus.value?.timetable;
@@ -281,6 +362,14 @@ function calendarItems(S, day) {
     if (!sameDay(d.due, day)) continue;
     const id = 'c-' + d.id.slice(2);
     if (!seen.has(id)) { seen.add(id); items.push({ id, title: d.title, start: d.due, kind: 'deadline', course: d.course, url: d.url }); }
+  }
+  if (S.aiReady) {
+    for (const m of S.mail?.value?.messages ?? []) {
+      const a = m.ai;
+      if (a && (a.category === 'action' || a.category === 'classChange' || a.category === 'exam') && a.due != null && sameDay(a.due, day)) {
+        items.push({ id: 'mail-' + m.id, title: a.todo || m.subject, start: a.due, kind: 'mail', course: m.from, url: gmailURL(S, m) });
+      }
+    }
   }
   return items.sort((a, b) => {
     const ac = a.kind === 'classSession', bc = b.kind === 'classSession';
@@ -303,5 +392,5 @@ function isPlaceholder(u) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { esc, Fmt, remainingText, urgency, startOfDay, sameDay, monthKey, Importance, Timetable, SubmissionStatus, todos, calendarItems, validURL, isPlaceholder, ChangeList, guessDate, cancellations, cancelledBefore, courseCode, WEEK_DAYS };
+  module.exports = { esc, Fmt, remainingText, urgency, startOfDay, sameDay, monthKey, Importance, Timetable, SubmissionStatus, MailCategory, gmailURL, TodayPlan, todos, calendarItems, validURL, isPlaceholder, ChangeList, guessDate, cancellations, cancelledBefore, courseCode, WEEK_DAYS };
 }

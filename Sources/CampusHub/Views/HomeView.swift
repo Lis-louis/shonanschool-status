@@ -10,9 +10,14 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 16) {
                 hero
                 SampleBanner()
+                // AI を使う人向け：今日のタスク（AI が無いときは、入れてもらう案内）
+                if store.prefs.showToday {
+                    if store.smart.ready { TodayCard() } else { AIInviteCard(what: "今日のタスク・メールの整理") }
+                }
                 if store.prefs.showTodayClasses { todayClasses }
                 if store.prefs.showDeadlines { todo }
                 if store.prefs.showNotices { notices }
+                if store.prefs.showMail && store.smart.ready { mailCard }
                 if let updated = store.lastUpdated {
                     Text("最終更新 " + updated.formatted(.dateTime.hour().minute().locale(jaLocale)))
                         .font(.caption).foregroundStyle(p.subtle).frame(maxWidth: .infinity)
@@ -92,6 +97,26 @@ struct HomeView: View {
                     if case .notConfigured(let m) = store.moodle { StatusMessage(kind: .notConfigured, message: "Moodle：" + m, settings: true, loginService: .moodle) }
                 }
             }
+        }
+    }
+
+    /// 大学メール（AI を使えるときだけ）：学校からの未読・要対応
+    private var mailCard: some View {
+        Card(title: "大学メール", symbol: "envelope", trailing: store.smart.mail.value.map { "未読 \($0.unreadCount)" }) {
+            switch store.smart.mailView {
+            case .loading: StatusMessage(kind: .loading, message: "メールから読み込み中…")
+            case .failed(let m): StatusMessage(kind: .error, message: m, retry: true)
+            case .notConfigured(let m): StatusMessage(kind: .notConfigured, message: m, settings: true)
+            case .loaded(let snap):
+                let school = snap.messages.filter { $0.isFromSchool && ($0.unread || [.action, .classChange].contains($0.ai?.category)) }
+                if school.isEmpty {
+                    StatusMessage(kind: .info, message: "大学からの未読・要対応メールはありません。")
+                } else {
+                    Text("学校から届いていること").font(.system(.subheadline, design: .rounded).weight(.semibold)).foregroundStyle(p.ink)
+                    ForEach(school.prefix(4)) { MailRow(mail: $0) }
+                }
+            }
+            Button("メールをすべて見る") { store.selection = .mail }.buttonStyle(SoftButtonStyle())
         }
     }
 

@@ -12,6 +12,7 @@ const Parsers = require('./parsers');
 const Scripts = require('./scripts');
 const Sample = require('./sample');
 const Api = require('./api');
+const { Smart } = require('./smart');
 
 const loading = () => ({ state: 'loading' });
 const loaded = value => ({ state: 'loaded', value });
@@ -82,15 +83,20 @@ class AppStore {
     this.aiDefaultApplied = saved.aiDefaultApplied === true;
     if (!this.aiDefaultApplied) { this.prefs.aiEnabled = true; this.aiDefaultApplied = true; }
     this.removeMailData();
+    /** AI を使う人向け：大学メール・フォームの控えメール・今日のタスク（smart.js） */
+    this.smart = new Smart(this);
   }
 
-  /** メール連携は 0.4.0 で廃止した。以前の版が保存した Google の情報と設定を、一度だけ消す */
+  /** メール連携は 0.4.0 でいったん廃止した（0.10.0 で戻した）。0.3.x までの版が保存した Google の情報と設定を、一度だけ消す */
   removeMailData() {
     if (this.mailDataRemoved) return;
     try {
+      // 0.10.0 でメールを戻した。0.3.x までの Google の情報は、ここで一度だけ消す（新しく保存したものは消さない：smart.saveClient で済みにする）
       deleteLegacyGoogleSecrets();
+      this.config.mail.googleClientID = '';
+      this.config.mail.address = '';
       this.mailDataRemoved = true;
-      this.save(); // メールの項目は mergeDefaults で除かれているので、保存し直すと settings.json からも消える
+      this.save();
     } catch (e) {
       this.mailDataRemoved = false;
       this.diag('全体', '以前のメール連携の情報を消せませんでした（次の起動でもう一度試します）', false);
@@ -132,6 +138,8 @@ class AppStore {
         running: this.apiServer?.running ?? null, error: this.apiServer?.lastError ?? null },
       // AI に聞く（main/assist.js）
       ai: this.assist?.snapshot() ?? null,
+      // メール・今日のタスク（main/smart.js）：mail, aiReady, google, smartWork, today
+      ...(this.smart?.snapshot() ?? {}),
     };
   }
 
@@ -185,6 +193,7 @@ class AppStore {
     if (key === 'notificationsEnabled' || key === 'notifyHoursBefore') this.updateNotifications();
     if (key === 'apiEnabled' || key === 'apiLAN' || key === 'apiPort') this.applyApi();
     if (key === 'aiEnabled') this.assist?.apply();
+    if (key === 'showToday') this.smart?.scheduleToday(0);
   }
 
   // MARK: - 外のアプリ向けの API（api.js）
@@ -305,6 +314,7 @@ class AppStore {
     if (this.doneIDs.has(id)) this.doneIDs.delete(id); else this.doneIDs.add(id);
     this.save();
     this.emit();
+    this.smart?.scheduleToday();
   }
 
   // MARK: - カレンダー
@@ -346,7 +356,9 @@ class AppStore {
       if (this.prefs.useSampleData) {
         this.moodle = loaded(Sample.moodle());
         this.campus = loaded(Sample.campus());
+        await this.smart.loadMail();
         this.lastUpdated = Date.now();
+        this.smart.scheduleToday(0);
         return;
       }
       this.diag('全体', '更新を開始しました');
@@ -355,13 +367,16 @@ class AppStore {
       this.emit();
       const m = this.fetchMoodle().then(v => { this.moodle = v; this.emit(); });
       const c = this.fetchCampus().then(v => { this.campus = v; this.emit(); });
-      await Promise.all([m, c]);
+      // 大学メール（AI を使えるときだけ。AI の整理は裏で続く）
+      const g = this.smart.loadMail().catch(e => this.diag('メール', e.message, false));
+      await Promise.all([m, c, g]);
       // 読み込み済みの月（カレンダーで開いた来月など）も読み直す。今月だけにすると、開いている月の予定が消えたままになる
       const months = monthsToReload(Object.keys(this.monthItems));
       this.monthItems = {};
       this.lastUpdated = Date.now();
       for (const [y, mon] of months) await this.loadMonth(y, mon);
       this.updateNotifications();
+      this.smart.scheduleToday(0);
     } finally {
       this.isRefreshing = false;
       this.emit();
@@ -461,7 +476,12 @@ class AppStore {
     } finally {
       snap.formsLoading = false;
       // 読み込み中に更新し直していたら、古い結果は使わない
-      if (gen === this.formScanGen && this.moodle.value === snap) { this.updateNotifications(); this.emit(); }
+      if (gen === this.formScanGen && this.moodle.value === snap) {
+        this.updateNotifications();
+        this.emit();
+        // フォームの課題を、控えメールで「回答済み」にする（AI を使えるときだけ）
+        this.smart.matchReceipts(snap);
+      }
     }
   }
 

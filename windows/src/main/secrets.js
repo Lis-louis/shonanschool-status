@@ -54,9 +54,16 @@ const CredentialStore = {
   delete(service) { Secrets.delete(`cred.${service}`); },
 };
 
+/** メール（Gmail）連携の Google の情報（クライアントシークレット・リフレッシュトークン） */
+const GoogleSecrets = {
+  save: (key, v) => Secrets.save(`google.${key}`, v),
+  read: key => Secrets.read(`google.${key}`),
+  delete: key => Secrets.delete(`google.${key}`),
+};
+
 /** 0.3.x までのメール連携が保存した Google の情報（クライアントシークレット・リフレッシュトークン）を消す */
 function deleteLegacyGoogleSecrets() {
   for (const k of ['google.clientSecret', 'google.refreshToken']) Secrets.delete(k);
 }
 
-module.exports = { Secrets, CredentialStore, deleteLegacyGoogleSecrets };
+module.exports = { Secrets, CredentialStore, GoogleSecrets, deleteLegacyGoogleSecrets };

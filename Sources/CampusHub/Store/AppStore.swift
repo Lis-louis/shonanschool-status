@@ -3,7 +3,7 @@ import Observation
 import WebKit
 
 enum AppSection: String, CaseIterable, Identifiable, Hashable {
-    case home, calendar, moodle, campusSquare, settings
+    case home, calendar, moodle, campusSquare, mail, settings
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -11,6 +11,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .calendar: "カレンダー"
         case .moodle: "Moodle"
         case .campusSquare: "Campus Square"
+        case .mail: "メール"
         case .settings: "設定"
         }
     }
@@ -20,6 +21,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .calendar: "calendar"
         case .moodle: "book.closed"
         case .campusSquare: "building.columns"
+        case .mail: "envelope"
         case .settings: "slider.horizontal.3"
         }
     }
@@ -90,6 +92,8 @@ final class AppStore {
     let updater = AppUpdater()
     /// AI に聞く（Assist.swift）
     let assist = Assist()
+    /// AI を使う人向け：大学メール・フォームの控えメール・今日のタスク（Smart.swift）
+    let smart = Smart()
 
     private static let configKey = "universityConfig.v2"
     private static let prefsKey = "appPreferences.v2"
@@ -119,6 +123,7 @@ final class AppStore {
         removeMailData()
         updater.store = self
         assist.store = self
+        smart.store = self
         introVisible = pr.showIntro && Artwork.image("lisorizon_logo", ext: "png") != nil
         applyAPI()
         assist.apply()
@@ -178,23 +183,40 @@ final class AppStore {
         config = DefaultConfig.university
     }
 
-    /// メール連携は 0.4.0 で廃止した。以前の版が保存した Google の情報と設定を、一度だけ消す
+    /// メール連携は 0.4.0 でいったん廃止した（0.10.0 で戻した）。0.3.x までの版が保存した Google の情報と設定を、一度だけ消す
     private func removeMailData() {
         guard !defaults.bool(forKey: Self.mailRemovedKey) else { return }
         guard LegacyGoogleSecrets.deleteAll() else {
             diag("全体", "以前のメール連携の情報を消せませんでした（次の起動でもう一度試します）", ok: false)
             return
         }
-        // メールの項目（アドレス・クライアントID など）を除いた形で保存し直す
-        save(config, key: Self.configKey)
+        config.mail.googleClientID = ""
+        config.mail.address = ""
         save(prefs, key: Self.prefsKey)
         defaults.set(true, forKey: Self.mailRemovedKey)
+    }
+
+    /// 新しく Google の情報を保存するときに呼ぶ（以前の版の情報を消す処理が、新しいものを消さないように）
+    func markMailDataRemoved() { defaults.set(true, forKey: Self.mailRemovedKey) }
+
+    /// フォームの控えメールで「回答済み」にした結果を入れる（Smart.matchReceipts から）
+    func applyReceipts(_ snap: MoodleSnapshot) {
+        moodle = .loaded(snap)
+        Task { await updateNotifications() }
+    }
+
+    /// Gmail でそのメールを開く URL
+    func gmailURL(for m: MailMessage) -> URL? {
+        let user = smart.mail.value?.email ?? config.mail.address
+        let enc = user.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(.init(charactersIn: "@.-_"))) ?? ""
+        return URL(string: "https://mail.google.com/mail/u/?authuser=\(enc)#all/\(m.threadId)")
     }
 
     // MARK: - やること
 
     func toggleDone(_ id: String) {
         if doneIDs.contains(id) { doneIDs.remove(id) } else { doneIDs.insert(id) }
+        smart.scheduleToday()
         // 「完了」にした締切は通知しない（戻したらまた通知する）
         if prefs.notificationsEnabled { Task { await updateNotifications() } }
     }
@@ -204,7 +226,7 @@ final class AppStore {
         if hidden { hiddenCourseIDs.insert(id) } else { hiddenCourseIDs.remove(id) }
     }
 
-    /// Moodle の未完了課題。
+    /// Moodle の未完了課題 ＋ AI がメールで見つけた要対応。
     /// thisWeek（ホーム）のときは、受付開始前のものと、あと8日以上先のものを出さない。
     /// ただし先の締切でも、もう提出できるもの・締切までに休講があるもの（早めに出ている課題）は出す
     func todos(includeDone: Bool = false, now: Date = .now, thisWeek: Bool = false) -> [TodoItem] {
@@ -244,6 +266,19 @@ final class AppStore {
         for f in moodle.value?.forms ?? [] where f.recent && !f.status.isDone {
             items.append(TodoItem(id: f.id, title: f.title, detail: f.course, due: nil, url: f.formURL ?? f.url,
                                   reason: "外部フォームです（締切の記載なし）。提出したかはアプリから分からないので、済んだらチェックしてください"))
+        }
+        // AI がメールで見つけた、学生がすること（AI を使えるときだけ。分類の付いていないメールは出さない）
+        if smart.ready {
+            for m in smart.mailView.value?.messages ?? [] {
+                guard let a = m.ai, a.category == .action else { continue }
+                if let due = a.due, due < now.addingTimeInterval(-14 * 86400) { continue }
+                if a.due == nil && m.date < now.addingTimeInterval(-21 * 86400) { continue }
+                if thisWeek, let due = a.due, ThisWeek.isLater(due, now: now) { continue }
+                items.append(TodoItem(id: "mail-" + m.id, title: a.todo.isEmpty ? m.subject : a.todo, detail: "メール：\(m.subject)", due: a.due,
+                                      source: .mail, url: gmailURL(for: m),
+                                      reason: a.overdue ? "督促・未完了の知らせです（\(m.from)）" : "\(m.from) からのメール（AI が見つけたこと）",
+                                      overdueHint: a.overdue))
+            }
         }
         if !includeDone { items.removeAll { doneIDs.contains($0.id) } }
         return items.sorted { a, b in
@@ -303,7 +338,7 @@ final class AppStore {
         }
     }
 
-    /// その日の予定（授業・Moodleの予定・締切）
+    /// その日の予定（授業・Moodleの予定・締切・AI がメールで見つけた期限）
     func calendarItems(on day: Date, calendar: Calendar = .current) -> [CalendarItem] {
         var items: [CalendarItem] = []
         if prefs.showTimetableInCalendar, let tt = campus.value?.timetable {
@@ -326,6 +361,12 @@ final class AppStore {
                 items.append(CalendarItem(id: id, title: d.title, start: d.due, kind: .deadline, course: d.course, url: d.url))
             }
         }
+        if smart.ready {
+            for m in smart.mailView.value?.messages ?? [] {
+                guard let a = m.ai, let due = a.due, [.action, .classChange, .exam].contains(a.category), calendar.isDate(due, inSameDayAs: day) else { continue }
+                items.append(CalendarItem(id: "mail-" + m.id, title: a.todo.isEmpty ? m.subject : a.todo, start: due, kind: .mail, course: m.from, url: gmailURL(for: m)))
+            }
+        }
         return items.sorted { a, b in
             if (a.kind == .classSession) != (b.kind == .classSession) { return a.kind == .classSession }
             return a.start < b.start
@@ -342,7 +383,9 @@ final class AppStore {
         if prefs.useSampleData {
             moodle = .loaded(SampleData.moodle())
             campus = .loaded(SampleData.campus())
+            await smart.loadMail()
             lastUpdated = .now
+            smart.scheduleToday(delay: 0)
             return
         }
         diag("全体", "更新を開始しました")
@@ -351,6 +394,8 @@ final class AppStore {
         moodleGen += 1
         async let m = fetchMoodle()
         async let c = fetchCampus()
+        // 大学メール（AI を使えるときだけ。AI の整理は裏で続く）
+        let g = Task { await smart.loadMail() }
         moodle = await m
         // コースのページを見て回るのは時間がかかる（URL の活動が数百件）ので、締切を先に出してから裏で行う
         if moodle.value != nil { Task { await scanCourseForms() } }
@@ -360,7 +405,9 @@ final class AppStore {
         monthItems = [:]
         lastUpdated = .now
         for m in months { await loadMonth(m) }
+        await g.value
         await updateNotifications()
+        smart.scheduleToday(delay: 0)
     }
 
     private func session(_ s: PortalService) -> HeadlessSession {
@@ -494,6 +541,8 @@ final class AppStore {
         guard gen == moodleGen, moodle.value != nil else { return }
         moodle = .loaded(snap)
         await updateNotifications()
+        // フォームの課題を、控えメールで「回答済み」にする（AI を使えるときだけ）
+        smart.matchReceipts()
     }
 
     private func fetchCampus() async -> LoadState<CampusSnapshot> {

@@ -171,10 +171,12 @@ test('月のカレンダーにだけある締切を候補にする', () => {
   assert.deepEqual(s.calendarDue.map(d => d.id), ['m-2']);
 });
 
-test('0.3.x の設定からメールの項目が除かれる', () => {
+test('メールの設定（0.10.0 で戻した）：保存済みの値を読み、無い項目は初期値', () => {
   const m = mergeDefaults(DEFAULT_CONFIG, { universityName: 'X', mail: { googleClientID: 'x' } });
   assert.equal(m.universityName, 'X');
-  assert.ok(!('mail' in m));
+  assert.equal(m.mail.googleClientID, 'x');
+  assert.equal(m.mail.searchQuery, DEFAULT_CONFIG.mail.searchQuery);
+  assert.equal(mergeDefaults(DEFAULT_CONFIG, {}).mail.address, '');
 });
 
 // 起動の演出（Mac 版・鈴 AI と同じ時刻）

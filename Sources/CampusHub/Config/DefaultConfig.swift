@@ -36,6 +36,8 @@ enum DefaultConfig {
             password: "#passwordInput",
             submit: "#login-form button[type=submit]",
             error: nil
-        )
+        ),
+        // 大学メール（Gmail）。クライアント ID などは設定画面で入れる
+        mail: MailConfig()
     )
 }

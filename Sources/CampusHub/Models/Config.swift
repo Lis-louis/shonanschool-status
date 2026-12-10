@@ -7,6 +7,43 @@ struct UniversityConfig: Codable, Equatable, Sendable {
     var moodleLogin: LoginSpec
     var campusSquare: CampusSquareURLs
     var campusLogin: LoginSpec
+    /// 大学メール（Gmail）。0.10.0 で、AI（lisorizon-MLX）を使う人向けに戻した
+    var mail = MailConfig()
+}
+
+extension UniversityConfig {
+    // メールの項目が無い設定（0.4.0〜0.9.x）も読めるようにする（項目が足りないと全体が読めず、URL の設定が消えるため）
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        universityName = try c.decode(String.self, forKey: .universityName)
+        trustedDomain = try c.decode(String.self, forKey: .trustedDomain)
+        moodleBaseURL = try c.decode(String.self, forKey: .moodleBaseURL)
+        moodleLogin = try c.decode(LoginSpec.self, forKey: .moodleLogin)
+        campusSquare = try c.decode(CampusSquareURLs.self, forKey: .campusSquare)
+        campusLogin = try c.decode(LoginSpec.self, forKey: .campusLogin)
+        mail = (try? c.decodeIfPresent(MailConfig.self, forKey: .mail)) ?? MailConfig()
+    }
+}
+
+/// 大学メール（Gmail）の設定。大学メールは Google Workspace（MX が Google を指している：2026-11-23 DNS で確認）
+struct MailConfig: Codable, Equatable, Sendable {
+    static let webURL = "https://mail.google.com/"
+    static let defaultQuery = "newer_than:30d -category:promotions -category:social"
+    /// 大学の Google アカウント（ログイン時の候補として渡すだけ）
+    var address = ""
+    /// Google Cloud で作った「デスクトップアプリ」の OAuth クライアント ID（公開情報。シークレットはキーチェーン）
+    var googleClientID = ""
+    /// Gmail の検索条件（Gmail の検索窓と同じ書き方）
+    var searchQuery = MailConfig.defaultQuery
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        address = (try? c.decodeIfPresent(String.self, forKey: .address)) ?? ""
+        googleClientID = (try? c.decodeIfPresent(String.self, forKey: .googleClientID)) ?? ""
+        searchQuery = (try? c.decodeIfPresent(String.self, forKey: .searchQuery)) ?? MailConfig.defaultQuery
+    }
 }
 
 /// 公式ログインページの入力欄（CSSセレクタ）
@@ -31,6 +68,10 @@ struct AppPreferences: Codable, Equatable, Sendable {
     var showTodayClasses = true
     var showDeadlines = true
     var showNotices = true
+    /// ホームに大学メール（AI を使えるときだけ）
+    var showMail = true
+    /// ホームに今日のタスク（AI を使えるときだけ）
+    var showToday = true
     var deadlineWindowDays = 30
     var notificationsEnabled = false
     var notifyHoursBefore = 24
@@ -72,6 +113,8 @@ struct AppPreferences: Codable, Equatable, Sendable {
         showTodayClasses = v(.showTodayClasses, d.showTodayClasses)
         showDeadlines = v(.showDeadlines, d.showDeadlines)
         showNotices = v(.showNotices, d.showNotices)
+        showMail = v(.showMail, d.showMail)
+        showToday = v(.showToday, d.showToday)
         deadlineWindowDays = v(.deadlineWindowDays, d.deadlineWindowDays)
         notificationsEnabled = v(.notificationsEnabled, d.notificationsEnabled)
         notifyHoursBefore = v(.notifyHoursBefore, d.notifyHoursBefore)

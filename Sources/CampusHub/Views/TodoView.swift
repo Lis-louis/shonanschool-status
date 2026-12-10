@@ -38,6 +38,8 @@ struct TodoRow: View {
     @Environment(AppStore.self) private var store
     @Environment(\.palette) private var p
     var item: TodoItem
+    /// 今日のタスクで AI が添えたひとこと
+    var tip: String? = nil
 
     var body: some View {
         let done = store.doneIDs.contains(item.id)
@@ -52,20 +54,25 @@ struct TodoRow: View {
             Button(action: open) {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline) {
-                        Image(systemName: "book.closed").font(.caption).foregroundStyle(p.subtle)
+                        Image(systemName: item.source == .mail ? "envelope" : "book.closed").font(.caption).foregroundStyle(p.subtle)
                         Text(item.title).font(.system(.callout, design: .rounded).weight(.semibold))
                             .foregroundStyle(done ? p.subtle : p.ink).strikethrough(done).multilineTextAlignment(.leading)
                     }
                     if let d = item.detail { Text(d).font(.caption).foregroundStyle(p.subtle).lineLimit(1) }
                     Text(item.reason).font(.caption2).foregroundStyle(overdue && !done ? p.alert : p.subtle)
+                    if let tip { Label(tip, systemImage: "sparkles").font(.caption).foregroundStyle(p.accent) }
                 }
                 .contentShape(Rectangle())
             }.buttonStyle(.plain)
             Spacer()
-            if let due = item.due {
-                VStack(alignment: .trailing, spacing: 2) {
+            VStack(alignment: .trailing, spacing: 2) {
+                if let due = item.due {
                     Chip(text: remainingText(due), color: color)
                     Text(due.formatted(.dateTime.month().day().hour().minute().locale(jaLocale))).font(.caption2).foregroundStyle(p.subtle)
+                }
+                if !done, let u = item.url, store.taskAskable(item) {
+                    Button { store.askTask(u) } label: { Label("取りかかり方", systemImage: "sparkles").font(.caption2) }
+                        .buttonStyle(SoftButtonStyle()).help("課題のページを開いて、AI に取りかかり方を聞きます")
                 }
             }
         }
@@ -73,6 +80,7 @@ struct TodoRow: View {
     }
 
     private func open() {
-        store.openInApp(item.url, service: .moodle)
+        if item.source == .mail { if let u = item.url { NSWorkspace.shared.open(u) } }
+        else { store.openInApp(item.url, service: .moodle) }
     }
 }

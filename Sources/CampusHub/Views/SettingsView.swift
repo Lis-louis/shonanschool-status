@@ -47,9 +47,11 @@ struct SettingsView: View {
             }
 
             Card(title: "ホームに表示するもの", symbol: "square.grid.2x2") {
+                Toggle("今日のタスク（AI）", isOn: $store.prefs.showToday)
                 Toggle("今日の授業", isOn: $store.prefs.showTodayClasses)
                 Toggle("課題・締切", isOn: $store.prefs.showDeadlines)
                 Toggle("お知らせ", isOn: $store.prefs.showNotices)
+                Toggle("大学メール（AI）", isOn: $store.prefs.showMail)
                 Picker("締切の表示期間", selection: $store.prefs.deadlineWindowDays) {
                     Text("7日").tag(7); Text("14日").tag(14); Text("30日").tag(30)
                 }
@@ -68,6 +70,8 @@ struct SettingsView: View {
             }
 
             AISettingsCard()
+
+            GmailSettingsCard()
 
             APISettingsCard()
 

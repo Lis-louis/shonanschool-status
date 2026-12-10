@@ -91,6 +91,7 @@ struct RootView: View {
                             case .calendar: CalendarPage()
                             case .moodle: MoodlePage()
                             case .campusSquare: CampusPage()
+                            case .mail: MailPage()
                             case .settings: SettingsView()
                             }
                         }
@@ -211,6 +212,10 @@ struct Sidebar: View {
             return n > 0 ? n : nil
         case .campusSquare:
             let n = (store.campus.value?.cancellations?.rows.count ?? 0)
+            return n > 0 ? n : nil
+        case .mail:
+            guard store.smart.ready else { return nil }
+            let n = store.todos().filter { $0.source == .mail }.count
             return n > 0 ? n : nil
         default: return nil
         }

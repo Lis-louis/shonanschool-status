@@ -121,6 +121,7 @@ class Assist {
     };
     const key = JSON.stringify(this.winx);
     if (key !== this.lastWinxKey) { this.lastWinxKey = key; this.emit(); }
+    this.store.smart?.readyChanged();
   }
 
   // MARK: - lisorizon-winX を入れる・起こす・モデルを取る

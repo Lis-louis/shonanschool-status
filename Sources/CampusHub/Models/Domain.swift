@@ -49,6 +49,8 @@ enum SubmissionStatus: String, Sendable, Hashable {
     case notOpenYet
     /// 外部フォームへのリンク（アプリから提出状況は分からない）
     case form
+    /// 外部フォームだが、Gmail に回答の控えメールがあった（AI を使えるときだけ確かめる）
+    case formReceipt
 
     var label: String? {
         switch self {
@@ -56,9 +58,10 @@ enum SubmissionStatus: String, Sendable, Hashable {
         case .submitted: "提出済み"
         case .notOpenYet: "受付開始前"
         case .form: "フォーム（提出は要確認）"
+        case .formReceipt: "フォーム回答済み（控えメールあり）"
         }
     }
-    var isDone: Bool { self == .submitted }
+    var isDone: Bool { self == .submitted || self == .formReceipt }
 }
 
 struct Course: Identifiable, Hashable, Sendable {
@@ -362,7 +365,7 @@ enum Importance {
 // MARK: - カレンダー
 
 struct CalendarItem: Identifiable, Hashable, Sendable {
-    enum Kind: Hashable, Sendable { case classSession, moodleEvent, deadline }
+    enum Kind: Hashable, Sendable { case classSession, moodleEvent, deadline, mail }
     var id: String
     var title: String
     var start: Date
@@ -376,15 +379,145 @@ struct CalendarItem: Identifiable, Hashable, Sendable {
     var periodLabel: String?
 }
 
-/// やること（Moodle の未完了課題）
+/// やること（Moodle の未完了課題 ＋ AI がメールで見つけた要対応）
 struct TodoItem: Identifiable, Hashable, Sendable {
+    enum Source: Hashable, Sendable { case moodle, mail }
     var id: String
     var title: String
     var detail: String?
     var due: Date?
+    var source: Source = .moodle
     var url: URL?
     var reason: String
     var overdueHint: Bool = false
+    /// 今日のタスクの段（TodayPlan.tier。今日のタスクのときだけ）
+    var tier: Int?
+}
+
+// MARK: - メール（AI を使えるときだけ）
+
+/// メールの分類（AI が付ける。Windows 版 mail-ai.js の CATEGORIES と同じ）
+enum MailCategory: String, CaseIterable, Sendable, Hashable {
+    case action, classChange, exam, moodle, event, info, other
+    var label: String {
+        switch self {
+        case .action: "要対応・締切"
+        case .classChange: "休講・授業変更"
+        case .exam: "試験・レポート"
+        case .moodle: "Moodle通知"
+        case .event: "行事・説明会"
+        case .info: "大学からのお知らせ"
+        case .other: "その他"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .action: "exclamationmark.circle.fill"
+        case .classChange: "calendar.badge.exclamationmark"
+        case .exam: "pencil.and.list.clipboard"
+        case .moodle: "book.closed"
+        case .event: "person.3"
+        case .info: "building.columns"
+        case .other: "envelope"
+        }
+    }
+}
+
+/// AI がメールを読んだ結果（メモリの中だけ）
+struct MailAIResult: Hashable, Sendable {
+    /// nil は読めなかった
+    var category: MailCategory?
+    var summary = ""
+    var todo = ""
+    var due: Date?
+    var overdue = false
+    var failed: Bool { category == nil }
+}
+
+struct MailMessage: Identifiable, Hashable, Sendable {
+    var id: String
+    var threadId: String
+    var subject: String
+    var from: String
+    var fromAddress: String
+    var date: Date
+    var snippet: String
+    var unread: Bool
+    var isFromSchool = false
+    /// AI の結果（まだ読んでいなければ nil）
+    var ai: MailAIResult?
+
+    /// AI に読ませるメールか（大学・Moodle から来たものだけ。ほかは読ませずに「その他」）
+    var needsAI: Bool { isFromSchool || "\(fromAddress) \(from)".range(of: "moodle", options: .caseInsensitive) != nil }
+}
+
+struct MailSnapshot: Sendable {
+    var email: String
+    var messages: [MailMessage]
+    var unreadCount: Int
+}
+
+// MARK: - 今日のタスク（Windows 版 logic.js の TodayPlan と同じ規則）
+
+/// 順番はここで決め、AI はひとこと添えるだけ
+enum TodayPlan {
+    static let max = 5
+
+    /// 急ぐ順の段：0 期限切れ・督促 → 1 24 時間以内 → 2 3 日以内 → 3 もう出せる（未提出・フォーム） → 4 そのほか締切つき → 5 締切の記載なし
+    static func tier(_ t: TodoItem, now: Date = .now) -> Int {
+        if t.overdueHint || (t.due.map { $0 < now } ?? false) { return 0 }
+        guard let due = t.due else { return 5 }
+        if due < now.addingTimeInterval(86400) { return 1 }
+        if due < now.addingTimeInterval(3 * 86400) { return 2 }
+        if ["まだ提出していません", "もう提出できます", "外部フォーム"].contains(where: { t.reason.contains($0) }) { return 3 }
+        return 4
+    }
+
+    /// やること（今週の分・未完了）から、今日やるとよいものを最大 max 件
+    static func pick(_ items: [TodoItem], now: Date = .now) -> [TodoItem] {
+        items.enumerated().map { (i: $0.offset, k: tier($0.element, now: now), t: $0.element) }
+            .sorted { $0.k != $1.k ? $0.k < $1.k : $0.i < $1.i }
+            .prefix(max).map { var t = $0.t; t.tier = $0.k; return t }
+    }
+
+    /// 「09:00-10:30」→ (分, 分)。読めなければ nil
+    static func range(_ s: String?) -> (Int, Int)? {
+        guard let s = s?.precomposedStringWithCompatibilityMapping,
+              let re = try? NSRegularExpression(pattern: #"(\d{1,2})[:：](\d{2})\s*[~〜～\-－ー]\s*(\d{1,2})[:：](\d{2})"#),
+              let m = re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) else { return nil }
+        let g = (1...4).map { Range(m.range(at: $0), in: s).flatMap { Int(s[$0]) } ?? 0 }
+        return (g[0] * 60 + g[1], g[2] * 60 + g[3])
+    }
+
+    /// 今日の空き時間（今から 21 時まで、授業のあいだの 45 分以上）。授業の時刻は、時間割の見出しの時刻 → 設定の時限の時刻
+    static func slots(_ tt: Timetable?, periodTimes: [String: String], now: Date = .now, calendar: Calendar = .current) -> [(start: Date, end: Date)] {
+        let day = Timetable.dayChar(for: now, calendar: calendar)
+        let base = calendar.startOfDay(for: now)
+        var busy: [(Int, Int)] = []
+        for p in tt?.periods ?? [] {
+            let text = (p.byDay[day] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if text.isEmpty || text == "-" || text == "－" || text.contains("休講") { continue }
+            let label = p.label.precomposedStringWithCompatibilityMapping
+            let n = label.range(of: #"\d+"#, options: .regularExpression).map { String(label[$0]) }
+            if let r = range(p.label) ?? n.flatMap({ range(periodTimes[$0]) }) { busy.append(r) }
+        }
+        busy.sort { $0.0 < $1.0 }
+        let nowMin = Int(ceil(now.timeIntervalSince(base) / 60))
+        let end = 21 * 60
+        var out: [(Int, Int)] = []
+        var cur = nowMin
+        for (s, e) in busy {
+            if s - cur >= 45 && cur < end { out.append((cur, Swift.min(s, end))) }
+            cur = Swift.max(cur, e)
+        }
+        if end - cur >= 45 { out.append((cur, end)) }
+        return out.map { (base.addingTimeInterval(Double($0.0) * 60), base.addingTimeInterval(Double($0.1) * 60)) }
+    }
+
+    /// 今日のタスクの組み合わせ（AI のひとことを作り直すかどうかに使う）
+    static func key(_ items: [TodoItem], now: Date = .now, calendar: Calendar = .current) -> String {
+        "\(Int(calendar.startOfDay(for: now).timeIntervalSince1970))|" + items.map(\.id).joined(separator: ",")
+    }
 }
 
 extension String {

@@ -12,7 +12,7 @@ const { appSession } = require('./web');
 const { SafeURL, Urls } = require('./config');
 
 const APP_ID = 'local.campushub.app';
-const SECTIONS = ['home', 'calendar', 'moodle', 'campusSquare', 'settings'];
+const SECTIONS = ['home', 'calendar', 'moodle', 'campusSquare', 'mail', 'settings'];
 
 app.setName('キャンパスハブ');
 if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
@@ -120,7 +120,7 @@ function buildMenu() {
       label: '表示',
       submenu: [
         ...SECTIONS.map((s, i) => ({
-          label: ['ホーム', 'カレンダー', 'Moodle', 'Campus Square', '設定'][i],
+          label: ['ホーム', 'カレンダー', 'Moodle', 'Campus Square', 'メール', '設定'][i],
           accelerator: `CmdOrCtrl+${i + 1}`,
           click: () => win?.webContents.send('navigate', s),
         })),
@@ -187,6 +187,14 @@ function registerIPC() {
     saveCredentials: (s, u, p) => store.saveCredentials(s === 'campus' ? 'campus' : 'moodle', u, p),
     deleteCredentials: s => store.deleteCredentials(s === 'campus' ? 'campus' : 'moodle'),
     clearSessions: () => store.clearSessions(),
+    // メール（Gmail）・今日のタスク（main/smart.js。AI を使えるときだけ）
+    saveGoogleClient: (i, s) => store.smart.saveClient(i, s),
+    signInGoogle: () => store.smart.signIn(),
+    cancelGoogle: () => store.smart.cancel(),
+    signOutGoogle: () => store.smart.signOut(),
+    reloadMail: () => store.smart.loadMail(),
+    remakeToday: () => store.smart.makeToday(true),
+    aiAskTask: url => askTask(String(url ?? '')),
     toggleDone: id => store.toggleDone(String(id)),
     setCourseHidden: (id, hidden) => store.setCourseHidden(Number(id), !!hidden),
     loadMonth: (y, m) => store.loadMonth(Number(y), Number(m)),
@@ -270,6 +278,27 @@ function registerIPC() {
 
   store.onChange(s => { if (win && !win.isDestroyed()) win.webContents.send('state', s); });
 }
+
+/**
+ * 「AI で取りかかり方を見る」：課題のページをアプリ内ブラウザで開き、読み終わったら AI に聞く（解き方ではなく、進め方を聞く）
+ */
+async function askTask(url) {
+  const u = SafeURL.https(url);
+  const b = store.browsers.moodle;
+  if (!u || !b || !SafeURL.isTrusted(u, store.config.trustedDomain) || !store.smart.ready) return;
+  b.load(u);
+  lastBrowserService = 'moodle';
+  win?.webContents.send('navigate', 'moodle:browser');
+  // 読み込みが終わるのを待つ（最大 20 秒）
+  for (let i = 0; i < 40; i++) {
+    await new Promise(r => setTimeout(r, 500));
+    const wc = b.wc;
+    if (wc && !wc.isDestroyed() && !wc.isLoading() && wc.getURL() !== 'about:blank') break;
+  }
+  store.assist.askPage(TASK_QUESTION);
+}
+
+const TASK_QUESTION = 'この課題の取りかかり方を教えてください。答えそのものは書かずに、(1) 何を出せばよいか、(2) 進める手順（3〜6 個）、(3) かかりそうな時間の目安、(4) 気をつけること、の順に短く書いてください。';
 
 function start() {
   store = new AppStore();

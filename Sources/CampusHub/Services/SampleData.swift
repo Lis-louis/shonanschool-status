@@ -47,4 +47,34 @@ enum SampleData {
             warnings: []
         )
     }
+
+    /// メール（AI の結果つき。AI を使えるときだけ表示される。Windows 版 sample.js と同じ）
+    static func mail(trustedDomain: String, now: Date = .now, calendar: Calendar = .current) -> MailSnapshot {
+        let h: Double = 3600
+        var due = calendar.date(byAdding: .day, value: 4, to: now) ?? now
+        due = calendar.date(bySettingHour: 17, minute: 0, second: 0, of: due) ?? due
+        let md = "\(calendar.component(.month, from: due))月\(calendar.component(.day, from: due))日"
+        func ai(_ c: MailCategory, _ summary: String, _ todo: String = "", _ d: Date? = nil, _ overdue: Bool = false) -> MailAIResult {
+            MailAIResult(category: c, summary: summary, todo: todo, due: d, overdue: overdue)
+        }
+        let raw: [(String, String, String, String, Double, Bool, MailAIResult)] = [
+            ("学生課", "gakusei@\(trustedDomain)", "【重要】奨学金継続手続きのお願い（サンプル）", "継続願の提出期限は\(md)17時までです。必ず手続きしてください。", -3, true,
+             ai(.action, "奨学金の継続手続きのお願い", "奨学金の継続願を提出する", due)),
+            ("教務課", "kyomu@\(trustedDomain)", "【督促】履修登録が未完了の方へ（サンプル）", "履修登録がまだ完了していません。至急登録してください。", -20, true,
+             ai(.action, "履修登録が終わっていないという督促", "履修登録を終わらせる", nil, true)),
+            ("教務課", "kyomu@\(trustedDomain)", "休講のお知らせ：サンプル講義E（サンプル）", "12月2日3限のサンプル講義Eは休講です。補講日は後日連絡します。", -30, false,
+             ai(.classChange, "サンプル講義Eが休講になる知らせ")),
+            ("Moodle", "noreply@moodle2026.\(trustedDomain)", "サンプル講義A: 新しいフォーラム投稿（サンプル）", "第5回の資料をアップロードしました。", -50, false,
+             ai(.moodle, "サンプル講義Aの資料が追加された")),
+            ("キャリアセンター", "career@\(trustedDomain)", "就職ガイダンス開催のご案内（サンプル）", "来週水曜日に就職ガイダンスを開催します。", -70, false,
+             ai(.event, "就職ガイダンスの案内")),
+            ("Example Shop", "news@shop.example", "セールのお知らせ（サンプル）", "今だけ20%オフ", -90, false, ai(.other, "")),
+        ]
+        let messages = raw.enumerated().map { i, r in
+            MailMessage(id: "s\(i)", threadId: "s\(i)", subject: r.2, from: r.0, fromAddress: r.1, date: now.addingTimeInterval(r.4 * h),
+                        snippet: r.3, unread: r.5,
+                        isFromSchool: r.1.hasSuffix("@" + trustedDomain) || r.1.hasSuffix("." + trustedDomain), ai: r.6)
+        }
+        return MailSnapshot(email: "student@\(trustedDomain)", messages: messages, unreadCount: 2)
+    }
 }

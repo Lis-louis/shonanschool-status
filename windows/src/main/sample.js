@@ -53,4 +53,30 @@ function campus() {
   };
 }
 
-module.exports = { moodle, campus };
+/** メール（AI の結果つき。AI を使えるときだけ表示される） */
+function mail(trustedDomain, now = Date.now()) {
+  const due = new Date(now + 4 * D);
+  due.setHours(17, 0, 0, 0);
+  const md = `${due.getMonth() + 1}月${due.getDate()}日`;
+  const ai = (category, summary, todo = '', d = null, overdue = false) => ({ category, summary, todo, due: d, overdue });
+  const raw = [
+    ['学生課', `gakusei@${trustedDomain}`, '【重要】奨学金継続手続きのお願い（サンプル）', `継続願の提出期限は${md}17時までです。必ず手続きしてください。`, -3, true,
+      ai('action', '奨学金の継続手続きのお願い', '奨学金の継続願を提出する', due.getTime())],
+    ['教務課', `kyomu@${trustedDomain}`, '【督促】履修登録が未完了の方へ（サンプル）', '履修登録がまだ完了していません。至急登録してください。', -20, true,
+      ai('action', '履修登録が終わっていないという督促', '履修登録を終わらせる', null, true)],
+    ['教務課', `kyomu@${trustedDomain}`, '休講のお知らせ：サンプル講義E（サンプル）', '12月2日3限のサンプル講義Eは休講です。補講日は後日連絡します。', -30, false,
+      ai('classChange', 'サンプル講義Eが休講になる知らせ')],
+    ['Moodle', `noreply@moodle2026.${trustedDomain}`, 'サンプル講義A: 新しいフォーラム投稿（サンプル）', '第5回の資料をアップロードしました。', -50, false,
+      ai('moodle', 'サンプル講義Aの資料が追加された')],
+    ['キャリアセンター', `career@${trustedDomain}`, '就職ガイダンス開催のご案内（サンプル）', '来週水曜日に就職ガイダンスを開催します。', -70, false,
+      ai('event', '就職ガイダンスの案内')],
+    ['Example Shop', 'news@shop.example', 'セールのお知らせ（サンプル）', '今だけ20%オフ', -90, false, ai('other', '')],
+  ];
+  const messages = raw.map((r, i) => ({
+    id: `s${i}`, threadId: `s${i}`, subject: r[2], from: r[0], fromAddress: r[1], date: now + r[4] * H, snippet: r[3], unread: r[5],
+    isFromSchool: r[1].endsWith('@' + trustedDomain) || r[1].endsWith('.' + trustedDomain), ai: r[6],
+  }));
+  return { email: `student@${trustedDomain}`, messages, unreadCount: 2 };
+}
+
+module.exports = { moodle, campus, mail };

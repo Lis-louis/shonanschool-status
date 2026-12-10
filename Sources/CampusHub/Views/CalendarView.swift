@@ -87,6 +87,7 @@ struct CalendarPage: View {
             LegendDot(color: p.accent2, text: "授業")
             LegendDot(color: p.mint, text: "予定")
             LegendDot(color: p.alert, text: "締切")
+            if store.smart.ready { LegendDot(color: p.blush, text: "メール") }
         }
         .font(.caption2)
         .frame(maxWidth: .infinity)
@@ -141,6 +142,7 @@ private struct DayCell: View {
                     if kinds.contains(.classSession) { Circle().fill(p.accent2).frame(width: 5, height: 5) }
                     if kinds.contains(.moodleEvent) { Circle().fill(p.mint).frame(width: 5, height: 5) }
                     if kinds.contains(.deadline) { Circle().fill(p.alert).frame(width: 5, height: 5) }
+                    if kinds.contains(.mail) { Circle().fill(p.blush).frame(width: 5, height: 5) }
                 }
                 .frame(height: 6)
             }
@@ -162,10 +164,11 @@ struct CalendarRow: View {
         case .classSession: p.accent2
         case .moodleEvent: p.mint
         case .deadline: p.alert
+        case .mail: p.blush
         }
         let label: String = switch item.kind {
         case .classSession: item.periodLabel ?? "授業"
-        case .moodleEvent, .deadline: item.allDay ? "終日" : item.start.formatted(.dateTime.hour().minute().locale(jaLocale))
+        case .moodleEvent, .deadline, .mail: item.allDay ? "終日" : item.start.formatted(.dateTime.hour().minute().locale(jaLocale))
         }
         Button(action: open) {
             HStack(alignment: .top, spacing: 10) {
@@ -177,6 +180,7 @@ struct CalendarRow: View {
                         Text(item.title).font(.system(.callout, design: .rounded).weight(.semibold)).foregroundStyle(p.ink)
                             .multilineTextAlignment(.leading)
                         if item.kind == .deadline { Chip(text: "締切", color: p.alert) }
+                        if item.kind == .mail { Chip(text: "メールの期限", color: p.blush) }
                         if item.title.contains("休講") { Chip(text: "休講", color: p.alert) }
                     }
                     if let c = item.course { Text(c).font(.caption).foregroundStyle(p.subtle).lineLimit(1) }
@@ -192,6 +196,7 @@ struct CalendarRow: View {
     private func open() {
         switch item.kind {
         case .classSession: store.openInApp(SafeURL.https(store.config.campusSquare.timetable), service: .campus)
+        case .mail: if let u = item.url { NSWorkspace.shared.open(u) }
         default: store.openInApp(item.url ?? store.config.moodleUpcoming, service: .moodle)
         }
     }

@@ -100,6 +100,7 @@ final class Assist {
         if st?.download != download { download = st?.download }
         protection = st?.protection
         checked = true
+        store?.smart.readyChanged()
     }
 
     // MARK: - lisorizon-MLX を入れる・起こす・モデルを取る
