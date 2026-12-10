@@ -43,6 +43,9 @@ const DEFAULT_PREFS = Object.freeze({
   themeOfficialPages: true, // アプリ内ブラウザで大学のページに鈴テーマの配色を少しだけ重ねる
   showTimetableInCalendar: true,
   showIntro: true, // 起動したときに lisorizon の演出を出す
+  // 使い方の案内（renderer/tour.js）。見た版（はじめての人は ''。終えるか飛ばすと今の版になる）と、新しい版の機能を紹介するか
+  tourSeenVersion: '',
+  showWhatsNew: true,
   apiEnabled: false, // 外のアプリ向けの API（既定はオフ。鍵が必須）
   apiLAN: false, // API を同じ Wi-Fi の中（家の中の住所）からも使えるようにする。オフならこの PC だけ
   apiPort: 47321,

@@ -327,3 +327,19 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; }
 .attrow .when { font-size: 12px; opacity: .75; white-space: nowrap; }
 .attrow .name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attrow.done .name { opacity: .7; font-weight: 500; }
+
+/* 使い方の案内（renderer/tour.js） */
+#tour { position: fixed; inset: 0; z-index: 900; pointer-events: none; }
+#tour .tdim { position: fixed; background: rgba(20, 28, 60, .45); pointer-events: auto; }
+#tour .tring { position: fixed; border-radius: 14px; box-shadow: 0 0 0 3px var(--accent), 0 0 24px 4px color-mix(in srgb, var(--accent) 60%, transparent); pointer-events: none; animation: tourPulse 1.6s ease-in-out infinite; }
+@keyframes tourPulse { 50% { box-shadow: 0 0 0 5px var(--accent2), 0 0 30px 8px color-mix(in srgb, var(--accent) 45%, transparent); } }
+#tour .tbubble { position: fixed; width: min(360px, calc(100vw - 20px)); background: var(--card); color: var(--ink); border-radius: 18px; padding: 16px 18px 14px; box-shadow: 0 12px 40px rgba(20, 28, 60, .3); pointer-events: auto; }
+#tour .tstep { font-size: 11px; color: var(--subtle); letter-spacing: .04em; }
+#tour h3 { margin: 4px 0 6px; font-size: 16px; }
+#tour p { margin: 0 0 10px; font-size: 13.5px; line-height: 1.65; }
+#tour .thint { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--accent); margin-bottom: 10px; }
+#tour .thint svg { width: 14px; height: 14px; }
+#tour .trow { display: flex; gap: 8px; align-items: center; }
+@media (prefers-reduced-motion: reduce) { #tour .tring { animation: none; } }
+/* 案内の「ここが Moodle です」：アプリ内ブラウザを下げて、吹き出しの場所を作る */
+body.tour-gap #bview { margin-top: 190px; }

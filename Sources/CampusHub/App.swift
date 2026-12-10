@@ -60,7 +60,18 @@ struct RootView: View {
                 IntroView(logo: Image(nsImage: logo), onReveal: { _ in }, onFinish: { store.introVisible = false })
                     .zIndex(1)
             }
+            // 使い方の案内（はじめての人は全体、もう使っている人は新しい版の機能だけ。Views/Tour.swift）
+            if store.tour.active && !store.introVisible {
+                TourOverlay().zIndex(2)
+            }
         }
+        .onPreferenceChange(TourFrameKey.self) { v in
+            MainActor.assumeIsolated { if store.tour.frames != v { store.tour.frames = v } }
+        }
+        .onChange(of: store.selection) { store.tour.check() }
+        .onChange(of: store.moodleMode) { store.tour.check() }
+        .onChange(of: store.campusMode) { store.tour.check() }
+        .onChange(of: store.introVisible) { store.tour.autoStart() }
         .environment(\.palette, palette)
         .foregroundStyle(palette.ink)
         .background(palette.background)
@@ -72,6 +83,7 @@ struct RootView: View {
                 store.selection = s
             }
             store.updater.start()
+            store.tour.autoStart()
             await store.refresh()
         }
     }
@@ -177,6 +189,7 @@ struct Sidebar: View {
                     }
                     .buttonStyle(.plain)
                     .help(s.title)
+                    .tourAnchor("nav:\(s.rawValue)")
                 }
             }
             .padding(.horizontal, compact ? 8 : 12).padding(.top, 6)
@@ -193,6 +206,7 @@ struct Sidebar: View {
                 }
                 .buttonStyle(.plain)
                 .help("AI に聞く（\(Assist.shortcutLabel)）")
+                .tourAnchor("ai")
                 .padding(.horizontal, compact ? 8 : 12)
             }
             Spacer()

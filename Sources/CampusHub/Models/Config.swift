@@ -88,6 +88,10 @@ struct AppPreferences: Codable, Equatable, Sendable {
     var showTimetableInCalendar = true
     /// 起動したときに lisorizon の演出を出す
     var showIntro = true
+    /// 使い方の案内（Views/Tour.swift）を見た版（はじめての人は ""。終えるか飛ばすと今の版になる）
+    var tourSeenVersion = ""
+    /// 新しい版で増えた機能を紹介する
+    var showWhatsNew = true
     /// 外のアプリ向けの API（既定はオフ。鍵が必須）
     var apiEnabled = false
     /// API を同じ Wi-Fi の中（家の中の住所）からも使えるようにする。オフならこの端末だけ
@@ -127,6 +131,8 @@ struct AppPreferences: Codable, Equatable, Sendable {
         themeOfficialPages = v(.themeOfficialPages, d.themeOfficialPages)
         showTimetableInCalendar = v(.showTimetableInCalendar, d.showTimetableInCalendar)
         showIntro = v(.showIntro, d.showIntro)
+        tourSeenVersion = v(.tourSeenVersion, d.tourSeenVersion)
+        showWhatsNew = v(.showWhatsNew, d.showWhatsNew)
         apiEnabled = v(.apiEnabled, d.apiEnabled)
         apiLAN = v(.apiLAN, d.apiLAN)
         apiPort = v(.apiPort, d.apiPort)

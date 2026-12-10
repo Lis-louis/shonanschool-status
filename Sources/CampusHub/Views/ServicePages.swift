@@ -5,8 +5,11 @@ struct MoodlePage: View {
     var body: some View {
         @Bindable var store = store
         VStack(spacing: 0) {
-            ModeSwitch(mode: $store.moodleMode)
-            if store.moodleMode == .summary { MoodleSummary() } else { BrowserPane(controller: store.moodleBrowser) }
+            ModeSwitch(mode: $store.moodleMode).tourAnchor("mode:browser")
+            if store.moodleMode == .summary { MoodleSummary() } else {
+                // 案内の「ここが Moodle です」では、吹き出しの場所を作るために少し下げる
+                BrowserPane(controller: store.moodleBrowser).tourAnchor("browser").padding(.top, store.tour.gap ? 190 : 0)
+            }
         }
     }
 }
@@ -164,8 +167,8 @@ struct CampusPage: View {
     var body: some View {
         @Bindable var store = store
         VStack(spacing: 0) {
-            ModeSwitch(mode: $store.campusMode)
-            if store.campusMode == .summary { CampusSummary() } else { BrowserPane(controller: store.campusBrowser) }
+            ModeSwitch(mode: $store.campusMode).tourAnchor("mode:browser")
+            if store.campusMode == .summary { CampusSummary() } else { BrowserPane(controller: store.campusBrowser).tourAnchor("browser") }
         }
     }
 }

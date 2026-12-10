@@ -9,6 +9,14 @@ struct SettingsView: View {
     var body: some View {
         @Bindable var store = store
         Page(title: "設定", subtitle: "ログイン情報・URL・表示") {
+            Card(title: "使い方の案内", symbol: "safari") {
+                Text("はじめて使うときの案内（押しながら使い方を覚えられます）を、もう一度見られます。新しい版が出たときは、増えた機能を紹介します。")
+                    .font(.caption).foregroundStyle(p.subtle).fixedSize(horizontal: false, vertical: true)
+                Toggle("新しい版で増えた機能を紹介する", isOn: $store.prefs.showWhatsNew)
+                Button { store.tour.start(full: true) } label: { Label("使い方の案内をもう一度見る", systemImage: "safari") }
+                    .buttonStyle(PrimaryButtonStyle())
+            }
+
             Card(title: "ログイン情報", symbol: "person.badge.key") {
                 CredentialEditor(service: .moodle, title: store.prefs.sameCredentials ? "Moodle / Campus Square 共通" : "Moodle")
                 Toggle("Campus Squareも同じID・パスワードを使う", isOn: $store.prefs.sameCredentials)
@@ -22,6 +30,7 @@ struct SettingsView: View {
                 """)
                 .font(.caption).foregroundStyle(p.subtle).fixedSize(horizontal: false, vertical: true)
             }
+            .tourAnchor("login")
 
             Card(title: "ログインの動き", symbol: "wand.and.stars") {
                 Toggle("自動でログインする", isOn: $store.prefs.autoLogin)

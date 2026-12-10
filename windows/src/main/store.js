@@ -53,6 +53,8 @@ class AppStore {
     try { saved = JSON.parse(fs.readFileSync(this.file, 'utf8')) || {}; } catch {}
     this.config = mergeDefaults(DEFAULT_CONFIG, saved.config);
     this.prefs = mergeDefaults(DEFAULT_PREFS, saved.prefs);
+    // 使い方の案内を入れる前から使っている人（設定はあるが、案内の記録が無い）は、全体の案内ではなく新しい機能の紹介を出す
+    if (saved.prefs && typeof saved.prefs === 'object' && !('tourSeenVersion' in saved.prefs)) this.prefs.tourSeenVersion = '0.11.0';
     this.doneIDs = new Set(Array.isArray(saved.doneIDs) ? saved.doneIDs : []);
     /** 「コース（教材）」から外したコース（もう受けていないコースなど）の ID */
     this.hiddenCourses = new Set(Array.isArray(saved.hiddenCourses) ? saved.hiddenCourses.filter(Number.isSafeInteger) : []);

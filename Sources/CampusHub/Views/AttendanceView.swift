@@ -35,6 +35,7 @@ struct AttendanceCard: View {
                     .buttonStyle(SoftButtonStyle())
             }
         }
+        .tourAnchor("attendance")
     }
 
     private func row(_ r: AttendanceRow) -> some View {

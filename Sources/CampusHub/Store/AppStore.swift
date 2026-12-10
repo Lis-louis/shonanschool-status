@@ -96,6 +96,8 @@ final class AppStore {
     let smart = Smart()
     /// 出席キーワード登録（Attendance.swift）
     let attendance = Attendance()
+    /// 使い方の案内（Views/Tour.swift）
+    let tour = TourModel()
 
     private static let configKey = "universityConfig.v2"
     private static let prefsKey = "appPreferences.v2"
@@ -111,7 +113,12 @@ final class AppStore {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         let cfg = Self.load(UniversityConfig.self, key: Self.configKey, defaults: defaults) ?? DefaultConfig.university
-        let pr = Self.load(AppPreferences.self, key: Self.prefsKey, defaults: defaults) ?? AppPreferences()
+        var pr = Self.load(AppPreferences.self, key: Self.prefsKey, defaults: defaults) ?? AppPreferences()
+        // 使い方の案内を入れる前から使っている人（設定はあるが、案内の記録が無い）は、全体の案内ではなく新しい機能の紹介を出す
+        if let data = defaults.data(forKey: Self.prefsKey),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any], obj["tourSeenVersion"] == nil {
+            pr.tourSeenVersion = TourPlan.beforeTour
+        }
         config = cfg
         prefs = pr
         doneIDs = Set(defaults.stringArray(forKey: Self.doneKey) ?? [])
@@ -127,6 +134,7 @@ final class AppStore {
         assist.store = self
         smart.store = self
         attendance.store = self
+        tour.store = self
         introVisible = pr.showIntro && Artwork.image("lisorizon_logo", ext: "png") != nil
         applyAPI()
         assist.apply()

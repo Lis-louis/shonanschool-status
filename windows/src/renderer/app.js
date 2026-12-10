@@ -27,10 +27,10 @@ const DOT = c => `<span class="dot5" style="--c:var(--${c})"></span>`;
 
 // MARK: - 部品
 
-function card({ title, ic, trail, tinted, body }) {
+function card({ title, ic, trail, tinted, body, tour }) {
   const head = title == null ? '' : `<div class="head">${ic ? `<span class="ic">${icon(ic)}</span>` : ''}<span class="title">${esc(title)}</span>`
     + `${trail ? `<span class="trail">${esc(trail)}</span>` : ''}<span class="spark">${icon('sparkle')}</span></div>`;
-  return `<section class="card${tinted ? ' tinted' : ''}">${head}${body}</section>`;
+  return `<section class="card${tinted ? ' tinted' : ''}"${tour ? ` data-tour="${tour}"` : ''}>${head}${body}</section>`;
 }
 
 const chip = (text, color = 'accent', ic) => `<span class="chip" style="--c:var(--${color})">${ic ? icon(ic) : ''}${esc(text)}</span>`;
@@ -276,7 +276,7 @@ function attendanceCard() {
   body += `<div class="row">${btn(icon('refresh') + '出席の状況を確かめる', 'checkAttendance', {}, 'soft', a.status === 'loading' ? ' disabled' : '')}`
     + `${url ? btn('出席のページを開く', 'openCampus', { url }) : ''}</div>`;
   const open = rows.filter(r => !attendanceDone(r) && r.args).length;
-  return card({ title: '出席登録', ic: 'check', trail: rows.length ? (open ? `未申告 ${open}件` : 'すべて申告済') : null, tinted: open > 0, body });
+  return card({ title: '出席登録', ic: 'check', trail: rows.length ? (open ? `未申告 ${open}件` : 'すべて申告済') : null, tinted: open > 0, body, tour: 'attendance' });
 }
 
 // MARK: - ホーム
@@ -623,7 +623,13 @@ function settingsView() {
   const pr = S.prefs;
   let html = pageTitle('設定', 'ログイン情報・URL・表示');
   html += card({
-    title: 'ログイン情報', ic: 'userKey',
+    title: '使い方の案内', ic: 'compass',
+    body: `<div class="small">はじめて使うときの案内（押しながら使い方を覚えられます）を、もう一度見られます。新しい版が出たときは、増えた機能を紹介します。</div>`
+      + toggle('新しい版で増えた機能を紹介する', 'showWhatsNew')
+      + `<div class="row">${btn(icon('compass') + '使い方の案内をもう一度見る', 'tourStart', {}, 'primary')}</div>`,
+  });
+  html += card({
+    title: 'ログイン情報', ic: 'userKey', tour: 'login',
     body: credentialEditor('moodle', pr.sameCredentials ? 'Moodle / Campus Square 共通' : 'Moodle')
       + toggle('Campus Squareも同じID・パスワードを使う', 'sameCredentials')
       + (pr.sameCredentials ? '' : '<hr>' + credentialEditor('campus', 'Campus Square'))
@@ -869,6 +875,7 @@ function renderNow() {
     if (el) { el.focus(); try { el.setSelectionRange(selStart, selEnd); } catch {} }
   }
   placeBrowser(browsing ? svc : null);
+  Tour.update();
 }
 
 let lastPlacement = '';
@@ -920,6 +927,7 @@ const actions = {
   openExternal: d => { if (d.url) hub.act('openExternal', d.url); },
   toggleDone: d => hub.act('toggleDone', d.id),
   checkAttendance: () => hub.act('checkAttendance'),
+  tourStart: () => Tour.start('full'),
   openAttendance: d => {
     let args = null;
     try { args = JSON.parse(d.args); } catch {}
@@ -1094,6 +1102,8 @@ hub.init().then(r => {
   render();
   Intro.play(ART.lisorizon_logo);
   Sky.start();
+  // 使い方の案内：はじめての人は全体、もう使っている人は新しい版の機能だけ（renderer/tour.js）
+  Tour.autoStart();
   // 1分ごとに「あと○時間」などを描き直す
   setInterval(() => { if (!composing) render(); }, 60000);
 }).catch(e => { Intro.close(); throw e; });
