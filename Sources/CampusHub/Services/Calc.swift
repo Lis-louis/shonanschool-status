@@ -65,6 +65,12 @@ enum Calc {
 
     private static func rad(_ d: Double) -> Double { d * .pi / 180 }
 
+    /// 分散（ddof 1 は標本：n−1 で割る、0 は母集団：n で割る）
+    private static func variance(_ a: [Double], ddof: Int) -> Double {
+        let m = a.reduce(0, +) / Double(a.count)
+        return a.reduce(0) { $0 + ($1 - m) * ($1 - m) } / Double(a.count - ddof)
+    }
+
     /// 関数：引数の数（最小・最大）と中身
     static func call(_ name: String, _ a: [Double]) throws -> Double {
         func need(_ lo: Int, _ hi: Int) throws { if a.count < lo || a.count > hi { throw Failure(message: "\(name) の引数の数がちがいます") } }
@@ -93,6 +99,12 @@ enum Calc {
         case "min": try need(1, 20); return a.min()!
         case "max": try need(1, 20); return a.max()!
         case "fact": try need(1, 1); return try fact(a[0])
+        case "sum": try need(1, 100); return a.reduce(0, +)
+        case "mean": try need(1, 100); return a.reduce(0, +) / Double(a.count)
+        case "var": try need(2, 100); return variance(a, ddof: 1)
+        case "stdev": try need(2, 100); return variance(a, ddof: 1).squareRoot()
+        case "pvar": try need(1, 100); return variance(a, ddof: 0)
+        case "pstdev": try need(1, 100); return variance(a, ddof: 0).squareRoot()
         case "nCr": try need(2, 2); return try fact(a[0]) / (fact(a[1]) * fact(a[0] - a[1]))
         case "nPr": try need(2, 2); return try fact(a[0]) / fact(a[0] - a[1])
         default: throw Failure(message: "知らない関数です：\(name)")

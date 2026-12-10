@@ -5,6 +5,7 @@
 // 使えるもの：+ - * / ^（べき乗、右から）、%（剰余）、かっこ、単項の + -、数（1.5e-3 も）、
 //   定数 pi・e、関数 sqrt cbrt abs exp ln log（log(x) は常用対数、log(x, b) は底 b）log2 log10
 //   sin cos tan asin acos atan（ラジアン）、sind cosd tand（度）、floor ceil round min max、fact（階乗）、nCr nPr
+//   sum mean var stdev（標本：n−1 で割る）pvar pstdev（母集団：n で割る）
 // 全角の数字・記号、×・÷・−・√・π も受け付ける。
 
 const MAX_LEN = 500;
@@ -39,6 +40,11 @@ const fact = n => {
   for (let k = 2; k <= n; k++) r *= k;
   return r;
 };
+/** 分散（ddof=1 は標本：n−1 で割る、0 は母集団：n で割る） */
+const variance = (a, ddof) => {
+  const m = a.reduce((x, y) => x + y, 0) / a.length;
+  return a.reduce((x, y) => x + (y - m) ** 2, 0) / (a.length - ddof);
+};
 const rad = d => (d * Math.PI) / 180;
 const FUNCS = {
   sqrt: [1, x => Math.sqrt(x)], cbrt: [1, x => Math.cbrt(x)], abs: [1, x => Math.abs(x)], exp: [1, x => Math.exp(x)],
@@ -50,6 +56,10 @@ const FUNCS = {
   floor: [1, x => Math.floor(x)], ceil: [1, x => Math.ceil(x)], round: [1, x => Math.round(x)],
   min: [[1, 20], (...a) => Math.min(...a)], max: [[1, 20], (...a) => Math.max(...a)],
   fact: [1, fact],
+  sum: [[1, 100], (...a) => a.reduce((x, y) => x + y, 0)],
+  mean: [[1, 100], (...a) => a.reduce((x, y) => x + y, 0) / a.length],
+  var: [[2, 100], (...a) => variance(a, 1)], stdev: [[2, 100], (...a) => Math.sqrt(variance(a, 1))],
+  pvar: [[1, 100], (...a) => variance(a, 0)], pstdev: [[1, 100], (...a) => Math.sqrt(variance(a, 0))],
   nCr: [2, (n, r) => fact(n) / (fact(r) * fact(n - r))], nPr: [2, (n, r) => fact(n) / fact(n - r)],
 };
 const CONSTS = { pi: Math.PI, e: Math.E };
@@ -153,7 +163,7 @@ const TOOL = {
   type: 'function',
   function: {
     name: 'calc',
-    description: '数式を正確に計算する。四則（+ - * /）、べき乗 ^、かっこ、sqrt・ln・log・sin（ラジアン）・sind（度）・fact・nCr などが使える。数値の計算は暗算せず、必ずこれを使う。',
+    description: '数式を正確に計算する。四則（+ - * /）、べき乗 ^、かっこ、sqrt・ln・log・sin（ラジアン）・sind（度）・fact・nCr・mean・stdev（標本）などが使える。数値の計算は暗算せず、必ずこれを使う。',
     parameters: {
       type: 'object',
       properties: { expression: { type: 'string', description: '計算する式（例：3.7^3*0.17、sqrt(2)/2、nCr(10,3)）' } },

@@ -32,6 +32,8 @@ function args() {
     else if (k === '--repeat') a.repeat = Number(v[++i]) || 1;
     else if (k === '--out') a.out = v[++i];
     else if (k === '--max-tokens') a.maxTokens = Number(v[++i]) || 2048;
+    else if (k === '--system') a.system = fs.readFileSync(v[++i], 'utf8').trim(); // 指示を試しに差し替える（モードの指示の代わり）
+    else if (k === '--label') a.label = v[++i];
     else throw new Error(`知らない指定：${k}`);
   }
   if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(a.base)) throw new Error('--base はこの PC（127.0.0.1）だけです');
@@ -67,6 +69,7 @@ async function ask(a, model, q) {
     turn = { role: 'user', text: '', image: `data:image/png;base64,${png.toString('base64')}`, ocr: a.ocr ? await OCR.recognize(png) : '' };
   }
   const messages = Prompts.buildMessages([turn], { mode: a.mode, tools: a.tools });
+  if (a.system) messages[0].content = messages[0].content.replace(Prompts.SYSTEM[Prompts.normMode(a.mode)], a.system);
   const t0 = Date.now();
   const calls = [];
   const once = async msgs => {
@@ -90,7 +93,13 @@ function score(q, text) {
   if (q.num !== undefined) {
     const inQ = new Set(nums(q.q));
     const tol = Math.max(q.tol * Math.abs(q.num), 1e-9);
-    return nums(t).some(n => !inQ.has(n) && Math.abs(n - q.num) <= tol);
+    const near = n => Math.abs(n - q.num) <= tol;
+    // 【答え】の行があれば、その行の数で決める（解き方の途中の数で正解にしない）
+    const line = /【答え】(.*)/.exec(t)?.[1];
+    if (line) return nums(line).some(near);
+    // 最後の数が近いか、問題文に無い数のうち 1 つでも近ければ正しい（答えが問題文の数と同じこともある）
+    const all = nums(t);
+    return (all.length > 0 && near(all[all.length - 1])) || all.some(n => !inQ.has(n) && near(n));
   }
   if (!new RegExp(q.expect).test(t)) return false;
   return !q.reject || !new RegExp(q.reject).test(t);
@@ -113,12 +122,22 @@ async function main() {
         process.stdout.write(`${pass ? '○' : '×'} ${model} ${q.id} ${(res.ms / 1000).toFixed(1)}s${res.calls.length ? ` 計算${res.calls.length}回` : ''}${pass ? '' : `  → ${res.text.replace(/\s+/g, ' ').slice(0, 100)}`}\n`);
       }
     }
-    console.log(`== ${model}（${a.mode}${a.tools ? '・計算の道具' : ''}${a.think ? '・考える' : ''}${a.ocr ? '・画像＋OCR' : a.image ? '・画像' : ''}）：${ok}/${n} 正解（${Math.round((100 * ok) / n)}%）・平均 ${(ms / n / 1000).toFixed(1)} 秒`);
+    console.log(`== ${model}（${a.mode}${a.tools ? '・計算の道具' : ''}${a.think ? '・考える' : ''}${a.ocr ? '・画像＋OCR' : a.image ? '・画像' : ''}${a.label ? `・${a.label}` : ''}）：${ok}/${n} 正解（${Math.round((100 * ok) / n)}%）・平均 ${(ms / n / 1000).toFixed(1)} 秒`);
     const kinds = [...new Set(results.filter(x => x.model === model).map(x => x.kind))];
     console.log('   ' + kinds.map(k => { const r = results.filter(x => x.model === model && x.kind === k); return `${k} ${r.filter(x => x.pass).length}/${r.length}`; }).join('・'));
   }
   if (a.out) fs.writeFileSync(a.out, JSON.stringify({ settings: a, results }, null, 2));
 }
 
-if (require.main === module) main().catch(e => { console.error(e.message); process.exit(1); });
+if (require.main === module && process.argv[2] !== '--rescore') main().catch(e => { console.error(e.message); process.exit(1); });
 module.exports = { score, nums };
+
+// 保存した結果を、今の採点で数え直す：node bench/ai/run.js --rescore 結果.json …
+if (require.main === module && process.argv[2] === '--rescore') {
+  const qs = Object.fromEntries(JSON.parse(fs.readFileSync(path.join(__dirname, 'questions.json'), 'utf8')).map(q => [q.id, q]));
+  for (const f of process.argv.slice(3)) {
+    const { settings, results } = JSON.parse(fs.readFileSync(f, 'utf8'));
+    const ok = results.filter(r => qs[r.id] && score(qs[r.id], r.text)).length;
+    console.log(`${path.basename(f)}：${ok}/${results.length}（${Math.round((100 * ok) / results.length)}%）${settings.tools ? '計算の道具' : ''}`);
+  }
+}

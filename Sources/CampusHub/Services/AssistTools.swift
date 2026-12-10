@@ -10,7 +10,7 @@ enum AssistTools {
         "type": "function",
         "function": [
             "name": "calc",
-            "description": "数式を正確に計算する。四則（+ - * /）、べき乗 ^、かっこ、sqrt・ln・log・sin（ラジアン）・sind（度）・fact・nCr などが使える。数値の計算は暗算せず、必ずこれを使う。",
+            "description": "数式を正確に計算する。四則（+ - * /）、べき乗 ^、かっこ、sqrt・ln・log・sin（ラジアン）・sind（度）・fact・nCr・mean・stdev（標本）などが使える。数値の計算は暗算せず、必ずこれを使う。",
             "parameters": [
                 "type": "object",
                 "properties": ["expression": ["type": "string", "description": "計算する式（例：3.7^3*0.17、sqrt(2)/2、nCr(10,3)）"]],
@@ -50,10 +50,16 @@ enum AssistTools {
         ((try? JSONSerialization.jsonObject(with: Data((arguments.isEmpty ? "{}" : arguments).utf8))) as? [String: Any])?["expression"] as? String ?? ""
     }
 
+    /// 数式の印（$ と \text{…}）を外す。AI が LaTeX で書いたときも読めるように
+    static func plainMath(_ text: String) -> String {
+        text.replacingOccurrences(of: "$", with: "")
+            .replacingOccurrences(of: #"\\text\{([^}]*)\}"#, with: "$1", options: .regularExpression)
+    }
+
     /// 文の中に書かれた「calc(式)」を取り出す（小さいモデルは、道具を呼ぶ代わりに文で書くことが多い）
     static func textCalls(_ text: String) -> [String] {
         var out: [String] = []
-        let c = Array(text)
+        let c = Array(plainMath(text))
         var i = 0
         while i < c.count, out.count < 8 {
             // 「calc」＋空白＋「(」を探す
@@ -78,6 +84,29 @@ enum AssistTools {
         return out
     }
 
+    /// 式だけが書かれた行を取り出す（小さいモデルは、答えの代わりに「(1 - 0.03)^20」のような式だけを書くことがある）。
+    /// 演算子と数を含み、計算の道具で計算できる行だけ。Windows 版 bareExprs と同じ規則
+    static func bareExprs(_ text: String) -> [String] {
+        var out: [String] = []
+        for raw in text.components(separatedBy: "\n") {
+            let l = plainMath(raw)
+                .replacingOccurrences(of: #"^\s*(?:(?:[-*・]|\d+[.)．])\s+)?"#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"^[^=：:]{0,12}[：:]\s*"#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"\s*=\s*[?？]?\s*$"#, with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespaces)
+            let ops = l.hasPrefix("-") ? String(l.dropFirst()) : l
+            guard !l.isEmpty, l.count <= 200, l.range(of: #"\d"#, options: .regularExpression) != nil,
+                  ops.range(of: #"[-+*/^×÷%(]"#, options: .regularExpression) != nil else { continue }
+            if l.range(of: "[ぁ-んァ-ヶ一-龠]", options: .regularExpression) != nil || l.contains("=") { continue }
+            // 日付（2024-12-10）・分数や月日（1/3・12/15）・範囲（3-5）は、そのままの答えなので計算しない
+            if l.range(of: #"^\d+(\.\d+)?\s*[-/]\s*\d+(\.\d+)?$"#, options: .regularExpression) != nil
+                || l.range(of: #"^\d{4}-\d{1,2}-\d{1,2}$"#, options: .regularExpression) != nil { continue }
+            if (try? Calc.evaluate(l)) != nil { out.append(l) }
+            if out.count >= 4 { break }
+        }
+        return out
+    }
+
     /// 文で書かれた計算を、道具の結果として返すときの頼み
     static func textCallReply(_ results: [String]) -> String {
         "calc の結果：\n\(results.joined(separator: "\n"))\nこの結果を使って、はじめの指示の形で答えてください（calc(…) はもう書かない）。"
@@ -96,7 +125,9 @@ enum AssistTools {
             if round == maxRounds { return text }
             if r.calls.isEmpty {
                 // 道具を呼ばずに「calc(式)」と文で書いたときは、ここで計算して返し、続きを書いてもらう
-                let exprs = textCalls(text)
+                // 式だけを書いて終わったときも同じ（1 回目だけ。結果を返したあとにまた式が出ても、そのまま答えにする）
+                var exprs = textCalls(text)
+                if exprs.isEmpty, round == 0 { exprs = bareExprs(text) }
                 if exprs.isEmpty { return text }
                 let results = exprs.map(Calc.run)
                 results.forEach(onCall)

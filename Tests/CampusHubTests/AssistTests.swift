@@ -290,6 +290,7 @@ struct AssistEmptyAnswerTests {
         ("nCr(10,3)", "120"), ("log(1000)", "3"), ("log(8,2)", "3"), ("sind(30)", "0.5"), ("１２×３÷４", "9"), ("0.1+0.2", "0.3"),
         ("3(4+1)", "15"), ("fact(5)", "120"), ("1e-9*3", "3e-9"), ("max(1,500)", "500"), ("10%3", "1"), ("√2", "1.41421356237"),
         ("2**10", "1024"), ("250000*1.023^7", "293136.193909"), ("1/3", "0.333333333333"), ("1e16+1", "1e+16"),
+        ("stdev(12, 15, 9, 20, 14)", "4.06201920232"), ("mean(1,2,3)", "2"), ("pstdev(2,4,4,4,5,5,7,9)", "2"), ("sum(1,2,3.5)", "6.5"),
     ]
 
     @Test func sameAnswersAsWindows() throws {
@@ -309,6 +310,17 @@ struct AssistEmptyAnswerTests {
         #expect(AssistTools.textCalls("calc(3.7^3 * 0.17) と calc(nCr(7, 2) * nCr(5, 2)) と calc(\"2+3\")") == ["3.7^3 * 0.17", "nCr(7, 2) * nCr(5, 2)", "2+3"])
         #expect(AssistTools.textCalls("calc(1+(2").isEmpty)
         #expect(AssistTools.textCalls("答えは 3").isEmpty)
+    }
+
+    /// 式だけを書いた答えのうち、計算するもの・しないもの（Windows 版 tools.test.js の BARE と同じ）
+    @Test func bareExpressions() {
+        let cases: [(String, [String])] = [
+            ("(1 - 0.03)^20", ["(1 - 0.03)^20"]), ("答え：250000 * (1 + 0.023)^7", ["250000 * (1 + 0.023)^7"]), ("1. 0.97^20", ["0.97^20"]),
+            ("nCr(7,2) * nCr(5,2) =", ["nCr(7,2) * nCr(5,2)"]), ("10", []), ("A C D B", []), ("水平到達距離 = 31.6 m", []),
+            ("2024-12-10", []), ("12/15", []), ("(b) ネットワーク層", []), ("1. 3x + 2", []),
+        ]
+        for (t, want) in cases { #expect(AssistTools.bareExprs(t) == want, "\(t)") }
+        #expect(AssistTools.textCalls(#"$\text{calc}(\text{stdev}(12, 15, 9, 20, 14))$"#) == ["stdev(12, 15, 9, 20, 14)"])
     }
 
     @Test func collectorJoinsDeltas() {

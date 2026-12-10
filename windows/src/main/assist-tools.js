@@ -20,9 +20,14 @@ function runTool(call) {
  * 文の中に書かれた「calc(式)」を取り出す（小さいモデルは、道具を呼ぶ代わりに文で書くことが多い）。
  * かっこの対応を数えて、式をそのまま返す
  */
+/** 数式の印（$ と \text{…}）を外す。AI が LaTeX で書いたときも読めるように */
+function plainMath(text) {
+  return String(text ?? '').replace(/\$/g, '').replace(/\\text\{([^}]*)\}/g, '$1');
+}
+
 function textCalls(text) {
   const out = [];
-  const s = String(text ?? '');
+  const s = plainMath(text);
   const re = /calc\s*\(/g;
   let m;
   while ((m = re.exec(s)) && out.length < 8) {
@@ -36,6 +41,25 @@ function textCalls(text) {
     const expr = s.slice(start, i - 1).trim().replace(/^["'`]|["'`]$/g, '').replace(/^expression\s*[:=]\s*/, '');
     if (expr) out.push(expr);
     re.lastIndex = i;
+  }
+  return out;
+}
+
+/**
+ * 式だけが書かれた行を取り出す（小さいモデルは、答えの代わりに「(1 - 0.03)^20」のような式だけを書くことがある）。
+ * 演算子と数を含み、計算の道具で計算できる行だけ。「答え：」などの書き出しと、$ や \text{} は外す
+ */
+function bareExprs(text) {
+  const out = [];
+  for (const raw of String(text ?? '').split('\n')) {
+    let l = plainMath(raw).replace(/^\s*(?:(?:[-*・]|\d+[.)．])\s+)?/, '')
+      .replace(/^[^=：:]{0,12}[：:]\s*/, '').replace(/\s*=\s*[?？]?\s*$/, '').trim();
+    if (!l || l.length > 200 || !/\d/.test(l) || !/[-+*/^×÷%(]/.test(l.replace(/^-/, ''))) continue;
+    if (/[ぁ-んァ-ヶ一-龠]/.test(l) || /=/.test(l)) continue;
+    // 日付（2024-12-10）・分数や月日（1/3・12/15）・範囲（3-5）は、そのままの答えなので計算しない
+    if (/^\d+(\.\d+)?\s*[-/]\s*\d+(\.\d+)?$/.test(l) || /^\d{4}-\d{1,2}-\d{1,2}$/.test(l)) continue;
+    try { Calc.evaluate(l); out.push(l); } catch { /* 計算できない行は式ではない */ }
+    if (out.length >= 4) break;
   }
   return out;
 }
@@ -60,7 +84,9 @@ async function loop(messages, once, onCall = () => {}) {
     if (round === MAX_ROUNDS) return text;
     if (!calls.length) {
       // 道具を呼ばずに「calc(式)」と文で書いたときは、ここで計算して返し、続きを書いてもらう
-      const exprs = textCalls(text);
+      // 式だけを書いて終わったときも同じ（1 回目だけ。結果を返したあとにまた式が出ても、そのまま答えにする）
+      let exprs = textCalls(text);
+      if (!exprs.length && round === 0) exprs = bareExprs(text);
       if (!exprs.length) return text;
       const results = exprs.map(e => {
         const result = Calc.run(e);
@@ -85,4 +111,4 @@ async function loop(messages, once, onCall = () => {}) {
   return text;
 }
 
-module.exports = { loop, runTool, textCalls, textCallReply, MAX_ROUNDS, TOOLS: [Calc.TOOL] };
+module.exports = { loop, runTool, textCalls, bareExprs, textCallReply, MAX_ROUNDS, TOOLS: [Calc.TOOL] };
