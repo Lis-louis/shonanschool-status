@@ -130,8 +130,26 @@ struct DeadlineRow: View {
     @Environment(\.palette) private var p
     var deadline: Deadline
     var action: () -> Void
+    /// AI が提出済みと判断したものを、元に戻す（まちがっていたとき）
+    var onRejectAI: (() -> Void)? = nil
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            row
+            // AI が提出済みと判断したもの：根拠の文と、まちがっていたときに戻すボタン
+            if deadline.status == .submittedAI {
+                HStack(spacing: 6) {
+                    Label("AI がページの「\(deadline.aiEvidence ?? "")」から提出済みと判断しました", systemImage: "sparkles")
+                        .font(.caption).foregroundStyle(p.accent)
+                    Spacer()
+                    if let onRejectAI { Button("ちがう（未提出に戻す）", action: onRejectAI).buttonStyle(SoftButtonStyle()).font(.caption2) }
+                }
+                .padding(.leading, 14)
+            }
+        }
+    }
+
+    @ViewBuilder private var row: some View {
         let u = deadline.status.isDone ? .normal : deadline.urgency()
         let base: Color = switch u { case .overdue, .urgent: p.alert; case .soon: p.warn; case .normal: p.accent2 }
         let color: Color = deadline.status.isDone ? .green : base

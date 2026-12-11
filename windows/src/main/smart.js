@@ -22,6 +22,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 const MAX_MAILS = 40; // 取るメールの数
 const MAX_AI_MAILS = 25; // AI に読ませるメールの数（新しい順）
+const MAX_SUBMIT_CHECKS = 12; // AI に提出状況を確かめてもらう課題の数（1 回の読み込みで）
+const DAY = 86400e3;
 
 /** "山田 太郎 <taro@example.jp>" → ["山田 太郎", "taro@example.jp"] */
 function parseFrom(raw) {
@@ -67,6 +69,10 @@ class Smart {
     this.today = { key: '', summary: '', tips: {}, loading: false, error: null };
     this.todayTimer = null;
     this.chain = Promise.resolve();
+    this.queued = 0;
+    /** 提出の確認の結果（URL＋ページの文 → 根拠の文か null）。メモリの中だけ */
+    this.submitAI = new Map();
+    WinX.keeper.onLog = (m, ok) => store.diag('AI', m, ok);
   }
 
   // MARK: - 使えるか
@@ -85,6 +91,7 @@ class Smart {
     // 起動直後は、lisorizon-winX の様子が分かる前に読み込みが始まる。分かった時点でまだ読んでいなければ読む
     if (r && this.mail.state !== 'loaded' && this.mail.state !== 'loading') this.loadMail();
     if (r) this.scheduleToday(0);
+    if (r && this.store.moodle.state === 'loaded') this.checkSubmissions(this.store.moodle.value, this.store.pageTexts);
     this.store.emit();
   }
 
@@ -212,9 +219,11 @@ class Smart {
 
   // MARK: - AI に頼む（裏で 1 つずつ）
 
-  /** 頼みごとを順に並べる（同時に 2 つ頼まない） */
+  /** 頼みごとを順に並べる（同時に 2 つ頼まない）。並んでいるものが無くなったら、少し待ってモデルを降ろす */
   enqueue(fn) {
-    const run = this.chain.then(fn, fn);
+    if (this.queued++ === 0) WinX.keeper.begin('background');
+    const done = () => { if (--this.queued === 0) WinX.keeper.end('background', WinX.RELEASE_AFTER_BACKGROUND_MS); };
+    const run = this.chain.then(fn, fn).finally(done);
     this.chain = run.catch(() => {});
     return run;
   }
@@ -231,6 +240,7 @@ class Smart {
     const model = order.at(-1);
     if (!model) throw new Error('返答に使うモデルがありません');
     let text = '';
+    await WinX.keeper.use(model);
     await WinX.chat({ model, messages, think: false, maxTokens }, { signal: AbortSignal.timeout(180000), onDelta: d => { text += d.content; } });
     return text;
   }
@@ -296,6 +306,52 @@ class Smart {
       this.store.updateNotifications();
       this.store.emit();
       this.scheduleToday();
+    });
+  }
+
+  // MARK: - 提出の確認（AI でも）
+
+  /**
+   * プログラムで「未提出」「判定できない」になった今週の課題を、AI にページの文を読ませて確かめる。
+   * AI が「提出済み」と言い、その根拠の文がページに本当にあるときだけ submittedAI にする（未提出にはしない）。
+   * 同じページの文は 2 度聞かない。学生が「取り消す」を押した課題は聞かない
+   * @param {Map<string, string>} pages  ページの URL → 提出状況の部分の文（store.checkSubmissions）
+   */
+  checkSubmissions(snap, pages) {
+    return this.enqueue(async () => {
+      if (!this.ready || !snap || !pages?.size) return;
+      const now = Date.now();
+      const rejected = this.store.aiSubmitRejected ?? new Set();
+      const cands = snap.deadlines.filter(d => d.url && pages.has(d.url) && ['notSubmitted', 'unknown'].includes(d.status) && !rejected.has(d.url)
+        && d.due > now - 14 * DAY && d.due < now + 8 * DAY).slice(0, MAX_SUBMIT_CHECKS);
+      if (!cands.length) return;
+      const key = d => d.url + '\n' + pages.get(d.url);
+      const mark = (d, evidence) => { d.aiPrev = d.status; d.status = 'submittedAI'; d.aiEvidence = evidence; };
+      const ask = [];
+      for (const d of cands) {
+        if (!this.submitAI.has(key(d))) ask.push(d);
+        else if (this.submitAI.get(key(d))) mark(d, this.submitAI.get(key(d)));
+      }
+      let failed = null;
+      for (let i = 0; i < ask.length && this.ready; i += MailAI.SUBMIT_BATCH) {
+        const batch = ask.slice(i, i + MailAI.SUBMIT_BATCH);
+        const list = batch.map(d => ({ title: d.title, course: d.course, text: pages.get(d.url) }));
+        try {
+          const res = MailAI.parseSubmitAnswer(await this.ask(MailAI.submitMessages(list), 500), list);
+          batch.forEach((d, j) => { this.submitAI.set(key(d), res[j]); if (res[j]) mark(d, res[j]); });
+        } catch (e) { failed = e.message; break; }
+      }
+      const marked = cands.filter(d => d.status === 'submittedAI');
+      // 同じ課題の通知も
+      const byURL = new Map(marked.map(d => [d.url, d]));
+      for (const n of snap.notices ?? []) if (n.url && byURL.has(n.url) && ['notSubmitted', 'unknown'].includes(n.status)) { n.aiPrev = n.status; n.status = 'submittedAI'; }
+      for (const d of marked) this.store.diag('AI', `提出済みと判断：${d.title}（根拠「${d.aiEvidence}」）`, true);
+      this.store.diag('AI', `提出状況を AI でも確認：${cands.length}件のうち ${marked.length}件が提出済み${failed ? `（途中で失敗: ${failed}）` : ''}`, !failed);
+      if (marked.length) {
+        this.store.updateNotifications();
+        this.store.emit();
+        this.scheduleToday();
+      }
     });
   }
 

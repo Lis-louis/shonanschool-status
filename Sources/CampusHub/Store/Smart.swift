@@ -45,6 +45,10 @@ final class Smart {
     private enum Ref { case deadline(Int), form(Int) }
 
     @ObservationIgnored private var queue: Task<Void, Never>?
+    /// 並んでいる頼みの数（0 になったらモデルを降ろす）
+    @ObservationIgnored private var queued = 0
+    /// 提出の確認の結果（URL＋ページの文 → 根拠の文か nil）。メモリの中だけ
+    @ObservationIgnored private var submitAI: [String: String?] = [:]
     @ObservationIgnored private var todayTimer: Task<Void, Never>?
     @ObservationIgnored private var lastReady: Bool?
 
@@ -76,6 +80,7 @@ final class Smart {
         // 起動直後は、lisorizon-MLX の様子が分かる前に読み込みが始まる。分かった時点でまだ読んでいなければ読む
         if r, mail.value == nil, !mail.isLoading { Task { await loadMail() } }
         if r { scheduleToday(delay: 0) }
+        if r { checkSubmissions() }
     }
 
     // MARK: - Google
@@ -175,12 +180,17 @@ final class Smart {
 
     // MARK: - AI に頼む（裏で 1 つずつ）
 
-    /// 頼みごとを順に並べる（同時に 2 つ頼まない）
+    /// 頼みごとを順に並べる（同時に 2 つ頼まない）。並んでいるものが無くなったら、少し待ってモデルを降ろす
     private func enqueue(_ work: @escaping @MainActor () async -> Void) {
         let prev = queue
-        queue = Task { @MainActor in
+        if queued == 0 { LocalAI.ModelKeeper.shared.begin("background") }
+        queued += 1
+        queue = Task { @MainActor [weak self] in
             await prev?.value
             await work()
+            guard let self else { return }
+            self.queued -= 1
+            if self.queued == 0 { LocalAI.ModelKeeper.shared.end("background", after: LocalAI.releaseAfterBackground) }
         }
     }
 
@@ -196,6 +206,7 @@ final class Smart {
         }
         guard let model = LocalAI.modelOrder(store.assist.models).last else { throw LocalAI.Failure(message: "返答に使うモデルがありません") }
         var text = ""
+        await LocalAI.ModelKeeper.shared.use(model)
         let body = try LocalAI.chatBody(model: model, messages: messages, think: false, maxTokens: maxTokens)
         try await LocalAI.chat(body: body) { content, _ in text += content }
         return text
@@ -291,6 +302,70 @@ final class Smart {
             store.diag("メール", "フォームの控えメール \(receipts.count)通と照合：\(total)件のうち \(byName + byAI)件が回答済み（名前で \(byName)件・AI で \(byAI)件）")
             // 照合しているあいだに読み直していたら、古い結果は使わない
             guard store.moodle.value?.deadlines.map(\.id) == snap.deadlines.map(\.id) else { return }
+            store.applyReceipts(snap)
+            self.scheduleToday()
+        }
+    }
+
+    // MARK: - 提出の確認（AI でも。Windows 版 smart.js の checkSubmissions と同じ決まり）
+
+    static let maxSubmitChecks = 12 // AI に提出状況を確かめてもらう課題の数（1 回の読み込みで）
+
+    /// プログラムで「未提出」「判定できない」になった今週の課題を、AI にページの文を読ませて確かめる。
+    /// AI が「提出済み」と言い、その根拠の文がページに本当にあるときだけ submittedAI にする（未提出にはしない）。
+    /// 同じページの文は 2 度聞かない。学生が「取り消す」を押した課題は聞かない
+    func checkSubmissions() {
+        enqueue { [weak self] in
+            guard let self, self.ready, let store = self.store, var snap = store.moodle.value, !store.pageTexts.isEmpty else { return }
+            let now = Date.now
+            let pages = store.pageTexts
+            let cands = Array(snap.deadlines.indices.filter { i in
+                let d = snap.deadlines[i]
+                guard let u = d.url?.absoluteString, pages[u] != nil, [.notSubmitted, .unknown].contains(d.status),
+                      !store.aiSubmitRejected.contains(u) else { return false }
+                return d.due > now.addingTimeInterval(-14 * 86400) && d.due < now.addingTimeInterval(8 * 86400)
+            }.prefix(Self.maxSubmitChecks))
+            guard !cands.isEmpty else { return }
+            let ids = snap.deadlines.map(\.id)
+            func key(_ i: Int) -> String { let u = snap.deadlines[i].url!.absoluteString; return u + "\n" + (pages[u] ?? "") }
+            func mark(_ i: Int, _ evidence: String) {
+                snap.deadlines[i].aiPrev = snap.deadlines[i].status
+                snap.deadlines[i].status = .submittedAI
+                snap.deadlines[i].aiEvidence = evidence
+            }
+            var ask: [Int] = []
+            for i in cands {
+                if let v = self.submitAI[key(i)] { if let e = v { mark(i, e) } } else { ask.append(i) }
+            }
+            var failed: String?
+            var k = 0
+            while k < ask.count, self.ready {
+                let batch = Array(ask[k..<min(k + MailAI.submitBatch, ask.count)])
+                k += MailAI.submitBatch
+                let list = batch.map { i in
+                    MailAI.SubmitPage(title: snap.deadlines[i].title, course: snap.deadlines[i].course, text: pages[snap.deadlines[i].url!.absoluteString] ?? "")
+                }
+                do {
+                    let answer = try await self.ask(MailAI.submitMessages(list), maxTokens: 500)
+                    let res = MailAI.parseSubmitAnswer(answer, pages: list)
+                    for (j, i) in batch.enumerated() {
+                        self.submitAI[key(i)] = .some(res[j])
+                        if let e = res[j] { mark(i, e) }
+                    }
+                } catch { failed = error.localizedDescription; break }
+            }
+            let marked = cands.filter { snap.deadlines[$0].status == .submittedAI }
+            // 同じ課題の通知も
+            let urls = Set(marked.compactMap { snap.deadlines[$0].url?.absoluteString })
+            for i in snap.notices.indices where [.notSubmitted, .unknown].contains(snap.notices[i].status)
+                && (snap.notices[i].url.map { urls.contains($0.absoluteString) } ?? false) {
+                snap.notices[i].status = .submittedAI
+            }
+            for i in marked { store.diag("AI", "提出済みと判断：\(snap.deadlines[i].title)（根拠「\(snap.deadlines[i].aiEvidence ?? "")」）") }
+            let failNote = failed.map { "（途中で失敗: \($0)）" } ?? ""
+            store.diag("AI", "提出状況を AI でも確認：\(cands.count)件のうち \(marked.count)件が提出済み\(failNote)", ok: failed == nil)
+            // 確かめているあいだに読み直していたら、古い結果は使わない
+            guard !marked.isEmpty, store.moodle.value?.deadlines.map(\.id) == ids else { return }
             store.applyReceipts(snap)
             self.scheduleToday()
         }

@@ -162,12 +162,13 @@ struct TodayCard: View {
         let t = store.smart.today
         let fresh = t.key == TodayPlan.key(items, now: now)
         let slots = TodayPlan.slots(store.campus.value?.timetable, periodTimes: store.prefs.periodTimes, now: now)
-        Card(title: "今日のタスク", symbol: "sparkles", tint: items.contains { ($0.tier ?? 9) <= 1 } ? p.alert : nil, trailing: "\(items.count)件") {
+        Card(title: "今日の優先タスク", symbol: "sparkles", tint: items.contains { ($0.tier ?? 9) <= 1 } ? p.alert : nil, trailing: "\(items.count)件") {
             if store.moodle.isLoading {
                 StatusMessage(kind: .loading, message: "Moodleから読み込み中…")
             } else if items.isEmpty {
                 StatusMessage(kind: .info, message: "今日やるとよいことは見つかっていません。ゆっくり休んでね。")
             } else {
+                Text("急ぐ順に並べています（期限切れ・24 時間以内 → 3 日以内 → もう出せるもの → そのほか）。").font(.caption).foregroundStyle(p.subtle)
                 if fresh && !t.summary.isEmpty {
                     Label(t.summary, systemImage: "sparkles").font(.system(.callout, design: .rounded).weight(.bold)).foregroundStyle(p.accent)
                         .padding(.horizontal, 10).padding(.vertical, 6)
@@ -180,7 +181,7 @@ struct TodayCard: View {
                     Label("今日の空き時間：" + slots.map { "\($0.start.formatted(.dateTime.hour().minute().locale(jaLocale)))〜\($0.end.formatted(.dateTime.hour().minute().locale(jaLocale)))" }.joined(separator: "、"),
                           systemImage: "clock").font(.caption).foregroundStyle(p.subtle)
                 }
-                ForEach(items) { TodoRow(item: $0, tip: fresh ? t.tips[$0.id] : nil) }
+                ForEach(Array(items.enumerated()), id: \.element.id) { i, x in TodoRow(item: x, tip: fresh ? t.tips[x.id] : nil, rank: i + 1) }
                 if fresh, let e = t.error {
                     Text("AI のひとことを作れませんでした（\(e)）。順番はアプリが決めています。").font(.caption).foregroundStyle(p.subtle)
                 }
@@ -188,6 +189,7 @@ struct TodayCard: View {
             Button { store.smart.makeToday(force: true) } label: { Label("ひとことを作り直す", systemImage: "arrow.clockwise") }
                 .buttonStyle(SoftButtonStyle()).disabled(t.loading)
         }
+        .tourAnchor("today")
     }
 }
 

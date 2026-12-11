@@ -45,6 +45,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// ウィンドウを閉じてもドックから再び開けるよう、終了しない
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// 終えるときも、キャンパスハブが読み込ませたモデルを降ろす（lisorizon-MLX は動き続けるので、載せたままにしない）。待つのは 3 秒まで
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        MainActor.assumeIsolated { () -> NSApplication.TerminateReply in
+            let keeper = LocalAI.ModelKeeper.shared
+            guard !keeper.ours.isEmpty else { return .terminateNow }
+            keeper.releaseBeforeQuit { NSApp.reply(toApplicationShouldTerminate: true) }
+            return .terminateLater
+        }
+    }
 }
 
 struct RootView: View {

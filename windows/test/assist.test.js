@@ -74,20 +74,62 @@ test('返答専用のモデルは、PC のメモリで動くものだけ入れ�
   assert.deepEqual(plan.map(x => [x.key, x.wanted, x.installed, x.loaded]), [['light', true, true, true], ['mid', true, false, false], ['high', false, false, false]]);
 });
 
-test('聞くたびに、空きメモリで動くいちばん賢いモデルから、軽い順に試す', () => {
-  assert.deepEqual(W.modelOrder(ALL3, 15 * G), ['gemma-4-12B-it-GGUF', 'gemma-4-E4B-it-GGUF', 'gemma-4-E2B-it-GGUF']);
-  assert.deepEqual(W.modelOrder(ALL3, 8 * G), ['gemma-4-E4B-it-GGUF', 'gemma-4-E2B-it-GGUF']);
-  assert.deepEqual(W.modelOrder(ALL3, 6 * G), ['gemma-4-E2B-it-GGUF']);
+test('聞くたびに、学生のぶんのメモリを残して動くいちばん賢いモデルから、軽い順に試す', () => {
+  const T32 = 31.4 * G, T16 = 15.7 * G;
+  // 32 GB の PC：読み込んだあとも 7.85 GB（全体の 25%）を空けておく。12B は空き 20 GB 以上のときだけ
+  assert.deepEqual(W.modelOrder(ALL3, 21 * G, T32), ['gemma-4-12B-it-GGUF', 'gemma-4-E4B-it-GGUF', 'gemma-4-E2B-it-GGUF']);
+  assert.deepEqual(W.modelOrder(ALL3, 15 * G, T32), ['gemma-4-E4B-it-GGUF', 'gemma-4-E2B-it-GGUF']);
+  assert.deepEqual(W.modelOrder(ALL3, 12 * G, T32), ['gemma-4-E2B-it-GGUF']);
+  // 16 GB の PC：12B は全体の半分を超えるので使わない。E4B は空き 11.7 GB 以上（6 GB を残す）
+  assert.deepEqual(W.modelOrder(ALL3, 15 * G, T16), ['gemma-4-E4B-it-GGUF', 'gemma-4-E2B-it-GGUF']);
+  assert.deepEqual(W.modelOrder(ALL3, 10 * G, T16), ['gemma-4-E2B-it-GGUF']);
+  // 64 GB の PC で空きがたっぷりなら 12B
+  assert.equal(W.modelOrder(ALL3, 40 * G, 63 * G)[0], 'gemma-4-12B-it-GGUF');
   // 空きがまったく無くても、いちばん軽いものを試す（lisorizon-winX が判断する）
-  assert.deepEqual(W.modelOrder(ALL3, 0.5 * G), ['gemma-4-E2B-it-GGUF']);
-  // 読み込み済みの E4B の分は空きとして数える（入れ替えられる）
+  assert.deepEqual(W.modelOrder(ALL3, 0.5 * G, T32), ['gemma-4-E2B-it-GGUF']);
+  // 読み込み済みのモデルは、それ以上メモリを使わないので使う。読み込み済みの分は空きとして数える（入れ替えられる）
   const loaded = { models: ALL3.models.map(m => (m.id === 'gemma-4-E4B-it-GGUF' ? { ...m, state: 'loaded' } : m)) };
-  assert.equal(W.modelOrder(loaded, 1 * G)[0], 'gemma-4-E4B-it-GGUF');
-  assert.equal(W.modelOrder(loaded, 9 * G)[0], 'gemma-4-12B-it-GGUF');
+  assert.equal(W.modelOrder(loaded, 1 * G, T32)[0], 'gemma-4-E4B-it-GGUF');
+  assert.equal(W.modelOrder(loaded, 15 * G, T32)[0], 'gemma-4-12B-it-GGUF');
   // ほかのモデル（qwen3）は使わない。入っていないモデルは選ばない
-  assert.deepEqual(W.modelOrder({ models: [{ id: 'gemma-4-E4B-it-GGUF' }, { id: 'qwen3-4b' }] }, 30 * G), ['gemma-4-E4B-it-GGUF']);
-  assert.deepEqual(W.modelOrder({ models: [{ id: 'qwen3-4b' }] }, 30 * G), []);
-  assert.deepEqual(W.modelOrder(null, 30 * G), []);
+  assert.deepEqual(W.modelOrder({ models: [{ id: 'gemma-4-E4B-it-GGUF' }, { id: 'qwen3-4b' }] }, 30 * G, T32), ['gemma-4-E4B-it-GGUF']);
+  assert.deepEqual(W.modelOrder({ models: [{ id: 'qwen3-4b' }] }, 30 * G, T32), []);
+  assert.deepEqual(W.modelOrder(null, 30 * G, T32), []);
+});
+
+test('降ろすのは、キャンパスハブが読み込ませて、今は使われていないモデルだけ', () => {
+  const st = { models: [{ id: 'a', state: 'loaded' }, { id: 'b', state: 'busy' }, { id: 'c', state: 'not_loaded' }, { id: 'd', state: 'loaded' }] };
+  assert.deepEqual(W.unloadTargets(new Set(['a', 'b', 'c', 'x']), st), { unload: ['a'], forget: ['b', 'c', 'x'] });
+});
+
+test('モデルの番：使い終わってから降ろす・学生が読み込んでいたものは降ろさない・使い中は降ろさない', async () => {
+  const state = { e2b: 'not_loaded', mine: 'loaded' };
+  const unloaded = [];
+  const k = new W.Keeper({
+    statusFn: async () => ({ models: Object.entries(state).map(([id, s]) => ({ id, state: s })) }),
+    unloadFn: async id => { unloaded.push(id); state[id] = 'not_loaded'; },
+  });
+  k.begin('background');
+  await k.use('e2b'); // まだ読み込まれていない → キャンパスハブが読み込ませた
+  await k.use('mine'); // 学生が読み込んでいた → 降ろさない
+  state.e2b = 'loaded';
+  k.begin('window');
+  k.end('background', 0);
+  await k.release(); // 窓で使っているあいだは降ろさない
+  assert.deepEqual(unloaded, []);
+  k.end('window', 60000);
+  assert.ok(k.timer, '3 分後に降ろす予定');
+  k.end('window', 0); // 窓を閉じた → 早いほうの予定にする
+  await new Promise(r => setTimeout(r, 20));
+  assert.deepEqual(unloaded, ['e2b']);
+  assert.equal(state.mine, 'loaded');
+  // 鍵の設定で断られたら、それからは降ろそうとしない
+  const k2 = new W.Keeper({ statusFn: async () => ({ models: [{ id: 'e2b', state: 'loaded' }] }), unloadFn: async () => { const e = new Error('x'); e.status = 403; throw e; } });
+  k2.ours.add('e2b');
+  await k2.release();
+  assert.ok(k2.denied);
+  await k2.use('e2b');
+  assert.equal(k2.ours.size, 0);
 });
 
 test('メモリが足りないエラーなら、軽いモデルで聞き直す', () => {

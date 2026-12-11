@@ -69,7 +69,7 @@ curl -H "Authorization: Bearer chk_xxxxxxxx" http://127.0.0.1:47321/v1/timetable
   "forms": [ { "id": "…", "title": "…", "course": "…", "url": "…", "formURL": "…", "recent": true, "done": false } ] }
 ```
 
-- `items` は締切の早い順です。`status` は `submitted`・`notSubmitted`・`unknown` などの提出の状態です。
+- `items` は締切の早い順です。`status` は `submitted`・`notSubmitted`・`unknown` などの提出の状態です（`submittedAI`＝AI がページを読んで提出済みと判断・`draft`＝下書きのまま未提出。0.13.0 から）。
 - `done` は、キャンパスハブの画面で「完了」にしたかどうかです。
 - `forms` は、締切の書かれていない外部フォームの課題です。
 

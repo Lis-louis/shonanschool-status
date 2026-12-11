@@ -84,6 +84,10 @@ final class AppStore {
     private(set) var doneIDs: Set<String> { didSet { defaults.set(Array(doneIDs), forKey: Self.doneKey) } }
     /// 「コース（教材）」から外したコース（もう受けていないコースなど）の ID
     private(set) var hiddenCourseIDs: Set<Int> { didSet { defaults.set(Array(hiddenCourseIDs), forKey: Self.hiddenCoursesKey) } }
+    /// 「AI の判断を取り消す」を押した課題（ページの URL）。AI はもう提出済みにしない
+    private(set) var aiSubmitRejected: Set<String> { didSet { defaults.set(Array(aiSubmitRejected.suffix(300)), forKey: Self.aiRejectedKey) } }
+    /// 未提出・判定できない課題の、提出状況の部分の文（AI に確かめてもらう。メモリの中だけ）
+    @ObservationIgnored private(set) var pageTexts: [String: String] = [:]
 
     @ObservationIgnored let moodleBrowser: BrowserController
     @ObservationIgnored let campusBrowser: BrowserController
@@ -104,6 +108,7 @@ final class AppStore {
     private static let doneKey = "doneTodoIDs.v1"
     private static let mailRemovedKey = "mailDataRemoved.v1"
     private static let hiddenCoursesKey = "hiddenCourseIDs.v1"
+    private static let aiRejectedKey = "aiSubmitRejected.v1"
     @ObservationIgnored let defaults: UserDefaults
     /// 外のアプリ向けの API（LocalAPI.swift）
     @ObservationIgnored let apiServer = LocalAPIServer()
@@ -123,6 +128,7 @@ final class AppStore {
         prefs = pr
         doneIDs = Set(defaults.stringArray(forKey: Self.doneKey) ?? [])
         hiddenCourseIDs = Set(defaults.array(forKey: Self.hiddenCoursesKey) as? [Int] ?? [])
+        aiSubmitRejected = Set(defaults.stringArray(forKey: Self.aiRejectedKey) ?? [])
         let theme = pr.themeOfficialPages ? cfg.trustedDomain : nil
         moodleBrowser = BrowserController(service: .moodle, themeDomain: theme)
         campusBrowser = BrowserController(service: .campus, themeDomain: theme)
@@ -133,6 +139,7 @@ final class AppStore {
         updater.store = self
         assist.store = self
         smart.store = self
+        LocalAI.ModelKeeper.shared.onLog = { [weak self] m, ok in self?.diag("AI", m, ok: ok) }
         attendance.store = self
         tour.store = self
         introVisible = pr.showIntro && Artwork.image("lisorizon_logo", ext: "png") != nil
@@ -237,6 +244,22 @@ final class AppStore {
         if hidden { hiddenCourseIDs.insert(id) } else { hiddenCourseIDs.remove(id) }
     }
 
+    /// AI が「提出済み」と判断した課題を、元の判定に戻す（まちがっていたとき）。同じ課題は、もう AI に聞かない
+    func rejectAISubmit(_ url: URL?) {
+        guard let u = url?.absoluteString, var snap = moodle.value else { return }
+        aiSubmitRejected.insert(u)
+        for i in snap.deadlines.indices where snap.deadlines[i].url?.absoluteString == u && snap.deadlines[i].status == .submittedAI {
+            snap.deadlines[i].status = snap.deadlines[i].aiPrev ?? .unknown
+            snap.deadlines[i].aiEvidence = nil
+        }
+        for i in snap.notices.indices where snap.notices[i].url?.absoluteString == u && snap.notices[i].status == .submittedAI {
+            snap.notices[i].status = .unknown
+        }
+        diag("AI", "提出済みという AI の判断を取り消しました")
+        applyReceipts(snap)
+        smart.scheduleToday(delay: 0)
+    }
+
     /// Moodle の未完了課題 ＋ AI がメールで見つけた要対応。
     /// thisWeek（ホーム）のときは、受付開始前のものと、あと8日以上先のものを出さない。
     /// ただし先の締切でも、もう提出できるもの・締切までに休講があるもの（早めに出ている課題）は出す
@@ -253,7 +276,7 @@ final class AppStore {
                                                         code: ThisWeek.courseCode(moodle.value?.courses.first { $0.fullName == course }?.shortName)) {
                         let md = c.date.formatted(.dateTime.month(.defaultDigits).day().locale(Locale(identifier: "ja_JP")))
                         early = "締切は先ですが、\(md)が休講なので早めに出ている課題です"
-                    } else if d.status == .notSubmitted || d.status == .form {
+                    } else if d.status == .notSubmitted || d.status == .draft || d.status == .form {
                         early = "締切は先ですが、もう提出できます（早めに出ている課題）"
                     } else {
                         continue
@@ -263,6 +286,7 @@ final class AppStore {
             let overdue = d.due < now
             var reason: String = switch d.status {
             case .form: "外部フォームです。提出したかはアプリから分からないので、済んだらチェックしてください"
+            case .draft: "下書きのままで、まだ提出していません。課題のページで「課題を提出する」を押すと提出になります"
             case .notSubmitted: overdue ? "期限を過ぎていて、まだ提出していません（ページで確認）" : "まだ提出していません（ページで確認）"
             case .notOpenYet: "まだ受付が始まっていません（開始されたら取り組む）"
             default: !d.needsAction ? "Moodleの予定にある締切（提出済みかは未確認）"
@@ -410,6 +434,8 @@ final class AppStore {
         moodle = await m
         // コースのページを見て回るのは時間がかかる（URL の活動が数百件）ので、締切を先に出してから裏で行う
         if moodle.value != nil { Task { await scanCourseForms() } }
+        // AI を使える人は、プログラムで「未提出」「判定できない」になったものを AI にも確かめてもらう（裏で）
+        if moodle.value != nil { smart.checkSubmissions() }
         campus = await c
         // 授業の時間なら、時間割を読んだあとに出席の状況も確かめる（10 分に 1 回まで）
         attendance.maybeAuto()
@@ -479,13 +505,17 @@ final class AppStore {
             urls.append(u)
         }
         guard !urls.isEmpty else { return }
-        struct R: Decodable { let url: String; let status: String; let hit: String; let form: String? }
+        struct R: Decodable { let url: String; let status: String; let hit: String; let form: String?; let text: String? }
         do {
             let raw = try await s.run(Scripts.moodleSubmissionStatus, args: ["urls": urls], world: .page)
             guard let json = raw as? String, let results = try? JSONDecoder().decode([R].self, from: Data(json.utf8)) else {
                 log("提出状況の確認: 結果を読めませんでした", false); return
             }
             let byURL = Dictionary(results.map { ($0.url, $0) }, uniquingKeysWith: { a, _ in a })
+            // 未提出・判定できないものの、提出状況の部分の文（AI に確かめてもらう。メモリの中だけ）
+            var texts: [String: String] = [:]
+            for r in results { if let t = r.text, !t.isEmpty, texts[r.url] == nil { texts[r.url] = String(t.prefix(1500)) } }
+            pageTexts = texts
             for i in snap.deadlines.indices {
                 guard let u = snap.deadlines[i].url?.absoluteString, let r = byURL[u] else { continue }
                 snap.deadlines[i].status = SubmissionStatus(rawValue: r.status) ?? .unknown
@@ -508,6 +538,12 @@ final class AppStore {
             // 何の文言で判定したかを集計してログに残す（内容は残さない）
             let summary = Dictionary(grouping: results, by: { "\($0.status):\($0.hit)" }).map { "\($0.key)×\($0.value.count)" }.sorted()
             log("提出状況の確認 \(results.count)件: " + summary.joined(separator: " / "), true)
+            // 「提出したのに未提出と出る」の確かめ用：今週の締切で、済んでいないと判定したものを 1 件ずつ（課題名と判定の言葉だけ）
+            let week = Date.now.addingTimeInterval(8 * 86400)
+            let open = snap.deadlines.filter { $0.url != nil && $0.due <= week && [.notSubmitted, .unknown, .draft].contains($0.status) }
+            for d in open.prefix(15) {
+                log("未提出などと判定：\(d.title)（\(d.course ?? "")）→ \(d.status.rawValue):\(byURL[d.url!.absoluteString]?.hit ?? "")", true)
+            }
             if !noticeIdx.isEmpty {
                 let doneN = noticeIdx.filter { snap.notices[$0].status.isDone }.count
                 log("通知のうち課題などへのリンク \(noticeIdx.count)件: 提出済み \(doneN)件を「提出済みの通知」にまとめます", true)

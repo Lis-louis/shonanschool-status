@@ -26,6 +26,9 @@ struct Deadline: Identifiable, Hashable, Sendable {
     var status: SubmissionStatus = .unknown
     /// 外部フォーム（Google フォーム等）のURL
     var formURL: URL?
+    /// AI が提出済みと判断したときの根拠（ページの文）と、その前の判定（取り消したら戻す）
+    var aiEvidence: String? = nil
+    var aiPrev: SubmissionStatus? = nil
 
     enum Urgency { case overdue, urgent, soon, normal }
 
@@ -51,17 +54,23 @@ enum SubmissionStatus: String, Sendable, Hashable {
     case form
     /// 外部フォームだが、Gmail に回答の控えメールがあった（AI を使えるときだけ確かめる）
     case formReceipt
+    /// プログラムでは「未提出」「判定できない」だったが、AI がページを読んで提出済みと判断した（根拠の文がページにあるときだけ）
+    case submittedAI
+    /// 下書きのまま（ファイルを上げたが「課題を提出する」を押していない）
+    case draft
 
     var label: String? {
         switch self {
         case .unknown, .notSubmitted: nil
         case .submitted: "提出済み"
+        case .submittedAI: "提出済み（AI が確認）"
+        case .draft: "下書きのまま（未提出）"
         case .notOpenYet: "受付開始前"
         case .form: "フォーム（提出は要確認）"
         case .formReceipt: "フォーム回答済み（控えメールあり）"
         }
     }
-    var isDone: Bool { self == .submitted || self == .formReceipt }
+    var isDone: Bool { self == .submitted || self == .formReceipt || self == .submittedAI }
 }
 
 struct Course: Identifiable, Hashable, Sendable {
@@ -472,6 +481,18 @@ enum TodayPlan {
         if ["まだ提出していません", "もう提出できます", "外部フォーム"].contains(where: { t.reason.contains($0) }) { return 3 }
         return 4
     }
+
+    /// 段ごとの優先度（画面の「最優先」「高」…）と、その理由。Windows 版 TodayPlan.PRIORITY と同じ
+    struct Priority: Equatable { var level: String, label: String, why: String }
+    static let priorities: [Priority] = [
+        Priority(level: "top", label: "最優先", why: "期限切れ・督促"),
+        Priority(level: "top", label: "最優先", why: "24 時間以内が締切"),
+        Priority(level: "high", label: "高", why: "3 日以内が締切"),
+        Priority(level: "mid", label: "中", why: "もう提出できる"),
+        Priority(level: "mid", label: "中", why: "今週が締切"),
+        Priority(level: "low", label: "低", why: "締切の記載なし"),
+    ]
+    static func priority(_ tier: Int?) -> Priority { priorities.indices.contains(tier ?? -1) ? priorities[tier!] : priorities[priorities.count - 1] }
 
     /// やること（今週の分・未完了）から、今日やるとよいものを最大 max 件
     static func pick(_ items: [TodoItem], now: Date = .now) -> [TodoItem] {

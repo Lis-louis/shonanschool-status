@@ -141,3 +141,70 @@ test('控えメールで回答済みになったフォームは「済み」', ()
   assert.equal(L.SubmissionStatus.isDone('formReceipt'), true);
   assert.match(L.SubmissionStatus.label('formReceipt'), /控えメール/);
 });
+
+// MARK: - 提出の確認（AI でも）
+
+test('提出の確認：AI の「提出済み」は、根拠の文がページにそのままあり、済んだことを表すときだけ採る', () => {
+  const pages = [
+    { title: '第7回課題', course: '情報', text: '提出ステータス 評定のために提出済み 評定ステータス 評定なし 残り時間 課題は期限内に提出されました' },
+    { title: '第8回課題', course: '情報', text: '提出ステータス 下書き (未提出) 提出を編集する' },
+    { title: '小テスト3', course: '数学', text: '開始済み: 2026年12月1日 終了済み: 2026年12月8日 この小テストは終了しました' },
+    { title: 'アンケート提出済み確認', course: '英語', text: 'アンケート提出済み確認 アンケートに回答する' },
+  ];
+  const ans = JSON.stringify([
+    { n: 1, status: 'submitted', evidence: '評定のために提出済み' },
+    { n: 2, status: 'submitted', evidence: '下書き (未提出)' }, // 未提出の言葉 → 採らない
+    { n: 3, status: 'submitted', evidence: '終了済み: 2026年12月8日' }, // 小テストの終わりの日時 → 採らない
+    { n: 4, status: 'submitted', evidence: 'アンケート提出済み確認' }, // 題名の書き抜き → 採らない
+  ]);
+  assert.deepEqual(M.parseSubmitAnswer(ans, pages), ['評定のために提出済み', null, null, null]);
+  // ページに無い文（AI が作った文）・番号ちがい・notSubmitted は採らない
+  assert.deepEqual(M.parseSubmitAnswer(JSON.stringify([{ n: 1, status: 'submitted', evidence: '提出が完了しました' }, { n: 9, status: 'submitted', evidence: 'x' }]), pages), [null, null, null, null]);
+  assert.deepEqual(M.parseSubmitAnswer('わかりません', pages), [null, null, null, null]);
+  // ページごとに別の配列で書いた答え（実機の E2B）も読む
+  const split = '[{"n": 1, "status": "submitted", "evidence": "評定のために提出済み"}]\n[{"n": 2, "status": "notSubmitted", "evidence": "下書き (未提出)"}]\n[{"n": 3, "status": "unknown", "evidence": ""}]';
+  assert.deepEqual(M.parseSubmitAnswer(split, pages), ['評定のために提出済み', null, null, null]);
+  assert.deepEqual(M.parseSubmitAnswer('[{"n": 2, "status": "unknown"}]\n[{"n": 1, "status": "submitted", "evidence": "評定のために提出済み"}]', pages), ['評定のために提出済み', null, null, null]);
+  assert.equal(M.verifiedEvidence('「評定のために 提出済み」', pages[0]), '評定のために提出済み');
+});
+
+test('提出の確認の頼み：番号・題・授業・ページの文（長ければ切る）', () => {
+  const m = M.submitMessages([{ title: '第7回課題', course: '情報', text: 'あ'.repeat(3000) }]);
+  assert.equal(m[0].content, M.SUBMIT_SYSTEM);
+  assert.match(m[1].content, /^\[1\] 題：第7回課題（授業：情報）\nページ：/);
+  assert.ok(m[1].content.length < M.PAGE_CHARS + 60);
+});
+
+test('AI が提出済みと判断した課題は「済み」、下書きのままの課題は「まだ提出していません」', () => {
+  const now = at(2026, 12, 11, 9);
+  const S = { moodle: { value: { deadlines: [
+    { id: 'a', title: 'A', course: 'c', due: now + 3600e3, url: 'u1', status: 'submittedAI', needsAction: true },
+    { id: 'b', title: 'B', course: 'c', due: now + 3600e3, url: 'u2', status: 'draft', needsAction: true },
+  ] } }, campus: {}, doneIDs: [], config: { moodleBaseURL: 'https://m.example.jp' }, prefs: {}, mail: null, aiReady: true };
+  const t = L.todos(S, false, now, { thisWeek: true });
+  assert.deepEqual(t.map(x => x.id), ['b']);
+  assert.match(t[0].reason, /下書きのまま.*まだ提出していません/);
+  assert.equal(L.SubmissionStatus.label('submittedAI'), '提出済み（AI が確認）');
+  assert.ok(L.SubmissionStatus.isDone('submittedAI'));
+  assert.ok(!L.SubmissionStatus.isDone('draft'));
+});
+
+test('今日の優先タスク：段ごとの優先度と理由（Mac 版 TodayPlan.priority と同じ文）', () => {
+  assert.deepEqual(L.TodayPlan.PRIORITY.map(p => p.label), ['最優先', '最優先', '高', '中', '中', '低']);
+  assert.equal(L.TodayPlan.priority(9).label, '低');
+  const swift = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../Sources/CampusHub/Models/Domain.swift'), 'utf8');
+  for (const p of L.TodayPlan.PRIORITY) assert.ok(swift.includes(`(level: "${p.level}", label: "${p.label}", why: "${p.why}")`), p.why);
+});
+
+test('提出の確認の指示・Moodle のページを読むスクリプトは、Mac 版と同じ文', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const root = path.join(__dirname, '../..');
+  const mail = fs.readFileSync(path.join(root, 'Sources/CampusHub/Services/MailAI.swift'), 'utf8');
+  for (const line of M.SUBMIT_SYSTEM.split('\n')) assert.ok(mail.includes(`"${line.replace(/"/g, '\\"')}"`), line);
+  const S = require('../src/main/scripts');
+  const sw = fs.readFileSync(path.join(root, 'Sources/CampusHub/Web/Scripts.swift'), 'utf8').replace(/\r/g, '');
+  const key = 'static let moodleSubmissionStatus = """\n';
+  const a = sw.indexOf(key) + key.length, b = sw.indexOf('\n    """', a);
+  const un = sw.slice(a, b).split('\n').map(l => l.replace(/^ {4}/, '')).join('\n').replace(/\\\\/g, '\\');
+  assert.equal(un, S.moodleSubmissionStatus.replace(/^\n|\n$/g, ''));
+});

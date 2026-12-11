@@ -46,6 +46,11 @@ enum LocalAI {
     ]
     /// lisorizon-MLX は、空きがモデル＋2 GB に満たないと読み込まない（README「保護」）
     static let loadMarginGB = 2.0
+    /// 学生が同時にほかのアプリを使っていても重くならないように（利用者が決めた：2026-12-11。Windows 版と同じ数字）。
+    /// モデルが使うのは Mac 全体のメモリの半分まで、読み込んだあとも 6 GB か全体の 25% の多いほうを空けておく
+    static let modelShare = 0.5
+    static let keepFreeGB = 6.0
+    static let keepFreeShare = 0.25
 
     /// lisorizon-MLX のモデル一覧の 1 つ（id はフォルダの名前）
     struct Model: Sendable, Equatable { var id: String; var state: String = "not_loaded" }
@@ -68,13 +73,17 @@ enum LocalAI {
         }
     }
 
-    /// 聞く順：入っている 3 つのうち、今の空きメモリで読み込めるいちばん賢いものから、軽い順。
-    /// 空き＝今の空き＋読み込み済みの 3 つが使っている分。読み込めるものが無くても、いちばん軽いものを試す
-    static func modelOrder(_ models: [Model], freeGB: Double = availableMemoryGB()) -> [String] {
+    /// 聞く順：入っている 3 つのうち、学生のぶんのメモリを残して読み込めるいちばん賢いものから、軽い順。
+    /// 空き＝今の空き＋読み込み済みの 3 つが使っている分。読み込めるのは need が全体の modelShare 以下で、
+    /// 読み込んだあとも keepFreeGB か全体の keepFreeShare の多いほうが空くもの。読み込み済みのものは使ってよい。
+    /// 読み込めるものが無くても、いちばん軽いものを試す（Windows 版 modelOrder と同じ）
+    static func modelOrder(_ models: [Model], freeGB: Double = availableMemoryGB(),
+                           totalGB: Double = Double(ProcessInfo.processInfo.physicalMemory) / gib) -> [String] {
         let have = plan(models, totalGB: .infinity).filter(\.installed)
         guard !have.isEmpty else { return [] }
         let free = freeGB + have.filter(\.loaded).reduce(0) { $0 + $1.tier.need }
-        let fits = { (t: TierStatus) in t.loaded || t.tier.need + loadMarginGB <= free }
+        let keep = Swift.max(loadMarginGB, keepFreeGB, totalGB * keepFreeShare)
+        let fits = { (t: TierStatus) in t.loaded || (t.tier.need <= totalGB * modelShare && t.tier.need + keep <= free) }
         let best = have.lastIndex(where: fits) ?? 0
         return have[0...best].reversed().map(\.tier.id)
     }
@@ -264,6 +273,116 @@ enum LocalAI {
         let (data, resp) = try await URLSession.shared.data(for: req)
         let http = resp as? HTTPURLResponse
         guard http?.statusCode == 200 else { throw failure(status: http?.statusCode ?? 0, body: data, retryHeader: http?.value(forHTTPHeaderField: "Retry-After")) }
+    }
+
+    // MARK: - 使い終わったら降ろす
+
+    /// モデルを降ろす（lisorizon-MLX の POST /api/v1/models/unload）。鍵の設定によっては 403 で断られる
+    static func unload(_ id: String) async throws {
+        var req = URLRequest(url: url("/api/v1/models/unload"))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["model": id])
+        req.timeoutInterval = 15
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        let http = resp as? HTTPURLResponse
+        guard http?.statusCode == 200 else { throw failure(status: http?.statusCode ?? 0, body: data, retryHeader: http?.value(forHTTPHeaderField: "Retry-After")) }
+    }
+
+    /// 降ろすもの：キャンパスハブが読み込ませたもの（ours）のうち、読み込み済みで使われていないもの。
+    /// 使い中（busy）・読み込み中・もう降りているものは覚えるのをやめる（forget）。Windows 版 unloadTargets と同じ
+    static func unloadTargets(_ ours: [String], status: [Model]) -> (unload: [String], forget: [String]) {
+        var u: [String] = [], f: [String] = []
+        for id in ours {
+            if status.first(where: { $0.id == id })?.state == "loaded" { u.append(id) } else { f.append(id) }
+        }
+        return (u, f)
+    }
+
+    /// 裏の仕事（メール・今日のタスク・提出の確認）が終わってから降ろすまで（秒）
+    static let releaseAfterBackground = 15.0
+    /// AI に聞くの窓：最後の答えから降ろすまで（秒）。窓を閉じたらすぐ
+    static let releaseAfterWindow = 180.0
+
+    /// モデルを、必要なときだけ読み込んでおく（利用者の依頼：2026-12-11。Windows 版 winx.js の Keeper と同じ決まり）。
+    /// - use(id)：聞く前に呼ぶ。まだ読み込まれていなければ「キャンパスハブが読み込ませたもの」として覚える（学生が自分で読み込んだものは降ろさない）
+    /// - begin(who)／end(who, after:)：使っている人（"window"・"background"）。だれも使っていなくなって after 秒たったら降ろす
+    @MainActor
+    final class ModelKeeper {
+        static let shared = ModelKeeper()
+
+        var statusFn: @MainActor () async -> [Model]? = { await LocalAI.status()?.models }
+        var unloadFn: @MainActor (String) async throws -> Void = { try await LocalAI.unload($0) }
+        var onLog: (String, Bool) -> Void = { _, _ in }
+        private(set) var ours: [String] = []
+        private(set) var users: Set<String> = []
+        private(set) var denied = false
+        private var timer: Task<Void, Never>?
+        private var at = Date.distantFuture
+
+        func use(_ id: String) async {
+            guard !denied else { return }
+            let m = await statusFn()?.first { $0.id == id }
+            if (m == nil || m?.state == "not_loaded"), !ours.contains(id) { ours.append(id) }
+        }
+
+        func begin(_ who: String) {
+            users.insert(who)
+            timer?.cancel()
+            timer = nil
+            at = .distantFuture
+        }
+
+        /// who が使い終わった。だれも使っていなければ after 秒後に降ろす（もっと早く降ろす予定があればそちら）
+        func end(_ who: String, after: Double) {
+            users.remove(who)
+            guard users.isEmpty, !ours.isEmpty else { return }
+            let when = Date.now.addingTimeInterval(after)
+            if timer != nil, at <= when { return }
+            timer?.cancel()
+            at = when
+            timer = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(after))
+                guard !Task.isCancelled, let self else { return }
+                self.timer = nil
+                self.at = .distantFuture
+                await self.release()
+            }
+        }
+
+        /// 今すぐ降ろす（だれも使っていなければ）
+        func release() async {
+            guard users.isEmpty, !ours.isEmpty else { return }
+            guard let st = await statusFn() else { ours = []; return }
+            let (targets, forget) = LocalAI.unloadTargets(ours, status: st)
+            ours.removeAll { forget.contains($0) }
+            for id in targets {
+                guard users.isEmpty else { return } // 降ろしているあいだに、また使い始めた
+                ours.removeAll { $0 == id }
+                do {
+                    try await unloadFn(id)
+                    onLog("\(LocalAI.title(of: id)) を降ろしました（使い終わったため）", true)
+                } catch {
+                    let f = error as? Failure
+                    let why = f?.code ?? f?.status.map { "HTTP \($0)" } ?? error.localizedDescription
+                    onLog("\(LocalAI.title(of: id)) を降ろせませんでした（\(why)）。lisorizon-MLX があとで降ろします", false)
+                    if f?.status == 403 { denied = true; ours = []; return }
+                }
+            }
+        }
+
+        /// アプリを終えるとき：使っている人がいても、降ろせるものは降ろす。終わるか 3 秒たったら done を 1 度だけ呼ぶ
+        func releaseBeforeQuit(_ done: @escaping @MainActor () -> Void) {
+            users = []
+            quitDone = done
+            Task { await release(); finishQuit() }
+            Task { try? await Task.sleep(for: .seconds(3)); finishQuit() }
+        }
+        private var quitDone: (@MainActor () -> Void)?
+        private func finishQuit() { let d = quitDone; quitDone = nil; d?() }
+
+        /// 試験用：覚えているものを入れる
+        func remember(_ id: String) { if !ours.contains(id) { ours.append(id) } }
     }
 
     /// text/event-stream の 1 行（data: …）を読む。終わりなら done

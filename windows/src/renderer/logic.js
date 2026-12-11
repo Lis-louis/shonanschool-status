@@ -127,8 +127,8 @@ const Timetable = {
 const alnum = s => (String(s).match(/[a-z0-9]+/g) || []).join(',');
 
 const SubmissionStatus = {
-  label: s => ({ submitted: '提出済み', notOpenYet: '受付開始前', form: 'フォーム（提出は要確認）', formReceipt: 'フォーム回答済み（控えメールあり）' }[s] ?? null),
-  isDone: s => s === 'submitted' || s === 'formReceipt',
+  label: s => ({ submitted: '提出済み', submittedAI: '提出済み（AI が確認）', draft: '下書きのまま（未提出）', notOpenYet: '受付開始前', form: 'フォーム（提出は要確認）', formReceipt: 'フォーム回答済み（控えメールあり）' }[s] ?? null),
+  isDone: s => s === 'submitted' || s === 'formReceipt' || s === 'submittedAI',
 };
 
 /** メールの分類（AI が付ける。main/mail-ai.js の CATEGORIES と同じ） */
@@ -236,13 +236,14 @@ function todos(S, includeDone = false, now = Date.now(), { thisWeek = false } = 
       if (Math.floor((d.due - now) / DAY) > WEEK_DAYS) {
         const c = d.course ? cancelledBefore(d.course, d.due, cancels, now, codeOf(d.course)) : null;
         if (c) early = `締切は先ですが、${Fmt.md(c.date)}が休講なので早めに出ている課題です`;
-        else if (d.status === 'notSubmitted' || d.status === 'form') early = '締切は先ですが、もう提出できます（早めに出ている課題）';
+        else if (d.status === 'notSubmitted' || d.status === 'draft' || d.status === 'form') early = '締切は先ですが、もう提出できます（早めに出ている課題）';
         else continue;
       }
     }
     const overdue = d.due < now;
     let reason;
     if (d.status === 'form') reason = '外部フォームです。提出したかはアプリから分からないので、済んだらチェックしてください';
+    else if (d.status === 'draft') reason = '下書きのままで、まだ提出していません。課題のページで「課題を提出する」を押すと提出になります';
     else if (d.status === 'notSubmitted') reason = overdue ? '期限を過ぎていて、まだ提出していません（ページで確認）' : 'まだ提出していません（ページで確認）';
     else if (d.status === 'notOpenYet') reason = 'まだ受付が始まっていません（開始されたら取り組む）';
     else if (!d.needsAction) reason = 'Moodleの予定にある締切（提出済みかは未確認）';
@@ -301,6 +302,16 @@ const TodayPlan = {
     if (t.due != null) return 4;
     return 5;
   },
+  /** 段ごとの優先度（画面の「最優先」「高」…）と、その理由。Mac 版 TodayPlan.priority と同じ */
+  PRIORITY: [
+    { level: 'top', label: '最優先', why: '期限切れ・督促' },
+    { level: 'top', label: '最優先', why: '24 時間以内が締切' },
+    { level: 'high', label: '高', why: '3 日以内が締切' },
+    { level: 'mid', label: '中', why: 'もう提出できる' },
+    { level: 'mid', label: '中', why: '今週が締切' },
+    { level: 'low', label: '低', why: '締切の記載なし' },
+  ],
+  priority: tier => TodayPlan.PRIORITY[tier] ?? TodayPlan.PRIORITY.at(-1),
   /** やること（今週の分・未完了）から、今日やるとよいものを最大 MAX 件 */
   pick(items, now = Date.now()) {
     return items.map((t, i) => ({ t, i, k: TodayPlan.tier(t, now) }))

@@ -207,7 +207,11 @@ final class Assist {
                 w.setFrameTopLeftPoint(NSPoint(x: a.maxX - 480, y: a.maxY - 20))
             }
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.windowOpen = false }
+                MainActor.assumeIsolated {
+                    self?.windowOpen = false
+                    // 窓を閉じたら、聞いている途中でなければすぐモデルを降ろす
+                    if self?.busy == false { LocalAI.ModelKeeper.shared.end("window", after: 0) }
+                }
             }
             window = w
             // ⌘V：クリップボードが画像なら、その画像で聞く（文字なら、ふつうに貼る）
@@ -390,12 +394,15 @@ final class Assist {
         history.append(AssistEntry(role: .assistant, mode: mode))
         let idx = history.count - 1
         busy = true
+        LocalAI.ModelKeeper.shared.begin("window")
         let think = store?.prefs.aiThink ?? true
         sendTask = Task {
             defer {
                 if idx < history.count { history[idx].done = true }
                 busy = false
                 sendTask = nil
+                // 続けて聞くことが多いので少し待ってから降ろす。窓がもう閉じていればすぐ
+                LocalAI.ModelKeeper.shared.end("window", after: windowOpen ? LocalAI.releaseAfterWindow : 0)
                 Task { await refresh() }
             }
             do {
@@ -424,6 +431,7 @@ final class Assist {
                     history[idx].reasoning = ""
                     history[idx].calcs = []
                     do {
+                        await LocalAI.ModelKeeper.shared.use(model)
                         // 計算はアプリの道具で行う（AI は式を立てるだけ）。道具を呼んだら、計算の結果を返して続きを書いてもらう
                         var finish: String?
                         _ = try await AssistTools.loop(messages, once: { [weak self] msgs in

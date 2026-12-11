@@ -244,7 +244,8 @@ class Assist {
     this.win.webContents.on('will-navigate', e => e.preventDefault());
     this.win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     this.win.once('ready-to-show', () => this.win?.show());
-    this.win.on('closed', () => { this.win = null; this.store.emit(); });
+    // 窓を閉じたら、聞いている途中でなければすぐモデルを降ろす
+    this.win.on('closed', () => { this.win = null; if (!this.busy) WinX.keeper.end('window', 0); this.store.emit(); });
     this.win.loadFile(path.join(__dirname, '..', 'renderer', 'ai.html'));
     this.refresh();
     return this.win;
@@ -396,6 +397,7 @@ class Assist {
     this.history.push(user, answer);
     this.busy = true;
     this.abort = new AbortController();
+    WinX.keeper.begin('window');
     this.emit();
 
     let last = 0;
@@ -425,6 +427,7 @@ class Assist {
         try {
           // 計算はアプリの道具で行う（AI は式を立てるだけ）。道具を呼んだら、計算の結果を返して続きを書いてもらう
           let finish = null;
+          await WinX.keeper.use(model);
           await Tools.loop(base.slice(), async messages => {
             answer.content = '';
             const toolCalls = [];
@@ -462,6 +465,8 @@ class Assist {
       answer.done = true;
       this.busy = false;
       this.abort = null;
+      // 続けて聞くことが多いので少し待ってから降ろす。窓がもう閉じていればすぐ
+      WinX.keeper.end('window', this.win && !this.win.isDestroyed() ? WinX.RELEASE_AFTER_WINDOW_MS : 0);
       this.emit();
       this.refresh();
     }

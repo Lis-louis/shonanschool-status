@@ -259,13 +259,16 @@ return JSON.stringify({ title, header: rows[0], rows: rows.slice(1, 200).filter(
 const moodleSubmissionStatus = String.raw`
 const SUB = ["あなたの回答を表示", "あなたの回答", "回答済み", "すでに回答", "既に回答", "回答を送信しました", "送信済み",
              "評定のために提出済み", "提出済み", "提出を編集する", "前回の受験の概要", "受験済み",
-             "あなたの選択", "回答を削除する", "もう一度受験する",
+             "あなたの選択", "回答を削除する", "もう一度受験する", "私の投票を削除する",
              "View your response", "Your response", "You've completed", "Submitted for grading", "Edit submission",
              "Summary of your previous attempts", "Your selection", "Remove my choice", "Re-attempt quiz"];
 const OPEN = ["提出をアップロード・入力する", "提出を追加する", "未提出", "まだ回答していません", "回答していません", "提出なし",
               "質問に回答する", "今すぐ受験する", "受験を開始する", "問題を受験する", "受験を続ける", "回答を保存する",
+              "小テストを受験する", "アンケートに回答する", "私の投票を保存する",
               "Add submission", "No submission", "Not submitted", "Answer the questions", "Attempt quiz", "Continue your attempt",
               "Save my choice"];
+// 下書きのまま（ファイルを上げたが「課題を提出する」を押していない）。「提出を編集する」も出るので、先に見る
+const DRAFT = ["下書き (未提出)", "下書き（未提出）", "Draft (not submitted)"];
 const NOT_YET = ["開始予定:", "開始予定：", "Opens:"];
 const FORM = /https?:\/\/(docs\.google\.com\/forms\/[^"'\s<>]+|forms\.gle\/[^"'\s<>]+|forms\.office\.com\/[^"'\s<>]+|forms\.microsoft\.com\/[^"'\s<>]+)/;
 const check = async u => {
@@ -275,18 +278,27 @@ const check = async u => {
     const doc = new DOMParser().parseFromString(html, "text/html");
     const main = doc.querySelector("#region-main") || doc.querySelector("[role=main]") || doc.body;
     const text = (main ? main.textContent : "").replace(/\s+/g, " ");
+    // AI に確かめてもらうときに読ませる、提出状況の部分の文（アプリのメモリの中だけ。ログには残さない）
+    const excerpt = () => {
+      const t = Array.from((main || doc).querySelectorAll(".submissionstatustable, .quizattemptsummary, .quizinfo, [data-region=activity-information], .completion-info, .activity-dates, .alert, .generalbox"))
+        .map(e => e.textContent.replace(/\s+/g, " ").trim()).filter(Boolean).join(" / ");
+      return (t.length >= 60 ? t : text).trim().slice(0, 1500);
+    };
+    const draft = DRAFT.find(k => text.includes(k));
     const sub = SUB.find(k => text.includes(k));
     const open = OPEN.find(k => text.includes(k));
     const fm = (main ? main.innerHTML : html).match(FORM) || html.match(FORM);
+    if (draft) return { url: u, status: "draft", hit: draft };
     if (sub) return { url: u, status: "submitted", hit: sub };
     if (fm) return { url: u, status: "form", hit: "外部フォーム", form: fm[0] };
-    if (open) return { url: u, status: "notSubmitted", hit: open };
+    if (open) return { url: u, status: "notSubmitted", hit: open, text: excerpt() };
     const notYet = NOT_YET.find(k => text.includes(k));
     if (notYet) return { url: u, status: "notOpenYet", hit: notYet };
+    // 診断用：活動の種類と、ボタン・状態表示の短いラベルだけ
     const mod = (new URL(u).pathname.match(/\/mod\/([a-z]+)\//) || [])[1] || "?";
     const labels = Array.from((main || doc).querySelectorAll(".btn, button, input[type=submit], .badge, [data-region=activity-information] *, .completion-info, .activity-dates, .alert"))
       .map(e => (e.value || e.textContent || "").replace(/\s+/g, " ").trim()).filter(t => t && t.length <= 20);
-    return { url: u, status: "unknown", hit: mod + "{" + Array.from(new Set(labels)).slice(0, 8).join("|") + "}" };
+    return { url: u, status: "unknown", hit: mod + "{" + Array.from(new Set(labels)).slice(0, 8).join("|") + "}", text: excerpt() };
   } catch (e) { return { url: u, status: "unknown", hit: "error" }; }
 };
 const out = [];

@@ -200,6 +200,7 @@ function registerIPC() {
     checkAttendance: () => store.attendance.check(),
     openAttendance: args => store.attendance.open(args),
     setCourseHidden: (id, hidden) => store.setCourseHidden(Number(id), !!hidden),
+    rejectAISubmit: url => store.rejectAISubmit(String(url ?? '')),
     loadMonth: (y, m) => store.loadMonth(Number(y), Number(m)),
     dismissToast: () => store.setToast(null),
     testNotification: () => store.testNotification(),
@@ -325,6 +326,17 @@ function start() {
 
 app.on('window-all-closed', () => app.quit());
 app.on('will-quit', () => store?.assist?.dispose());
+// 終えるときも、キャンパスハブが読み込ませたモデルを降ろす（lisorizon-winX は動き続けるので、載せたままにしない）。待つのは 3 秒まで
+let modelsReleased = false;
+app.on('before-quit', e => {
+  const keeper = require('./winx').keeper;
+  // 更新を入れるために終えるときは待たない（インストーラーがすぐ動き始めるため）
+  if (modelsReleased || !keeper.ours.size || store?.update?.status === 'ready') return;
+  e.preventDefault();
+  modelsReleased = true;
+  keeper.users.clear();
+  Promise.race([keeper.release(), new Promise(r => setTimeout(r, 3000))]).finally(() => app.quit());
+});
 
 // ほかのウィンドウ（裏の読み取り用など）を勝手に開かせない
 app.on('web-contents-created', (_e, wc) => {

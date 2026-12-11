@@ -136,7 +136,7 @@ function parseMonth(json, config) {
   return out.sort((a, c) => a.start - c.start);
 }
 
-const doneStatus = s => s === 'submitted';
+const doneStatus = s => s === 'submitted' || s === 'submittedAI';
 
 /** /mod/xxx/view.php?id=123 → "123"（同じ活動かどうかの照合用） */
 function cmID(u) {

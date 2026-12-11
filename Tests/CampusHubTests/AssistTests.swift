@@ -94,18 +94,55 @@ import Testing
     @Test func modelOrderPicksTheSmartestThatFits() {
         let all = LocalAI.tiers.map { LocalAI.Model(id: $0.id) }
         let ids = LocalAI.tiers.map(\.id)
-        #expect(LocalAI.modelOrder(all, freeGB: 30) == [ids[2], ids[1], ids[0]])
-        #expect(LocalAI.modelOrder(all, freeGB: 8) == [ids[1], ids[0]])
-        #expect(LocalAI.modelOrder(all, freeGB: 6) == [ids[0]])
+        // 32 GB の Mac：読み込んだあとも 8 GB（全体の 25%）を空けておく（Windows 版と同じ決まり）
+        #expect(LocalAI.modelOrder(all, freeGB: 30, totalGB: 32) == [ids[2], ids[1], ids[0]])
+        #expect(LocalAI.modelOrder(all, freeGB: 15, totalGB: 32) == [ids[1], ids[0]])
+        #expect(LocalAI.modelOrder(all, freeGB: 12, totalGB: 32) == [ids[0]])
+        // 16 GB の Mac：12B は全体の半分を超えるので使わない
+        #expect(LocalAI.modelOrder(all, freeGB: 15, totalGB: 16) == [ids[1], ids[0]])
         // 読み込めるものが無くても、いちばん軽いものを試す
-        #expect(LocalAI.modelOrder(all, freeGB: 1) == [ids[0]])
-        // 読み込み済みのモデルは、その分も空きとして数える
+        #expect(LocalAI.modelOrder(all, freeGB: 1, totalGB: 32) == [ids[0]])
+        // 読み込み済みのモデルは、それ以上メモリを使わないので使う
         var loaded = all
         loaded[2].state = "loaded"
-        #expect(LocalAI.modelOrder(loaded, freeGB: 1).first == ids[2])
+        #expect(LocalAI.modelOrder(loaded, freeGB: 1, totalGB: 32).first == ids[2])
         // 3 つ以外のモデルは使わない
-        #expect(LocalAI.modelOrder([LocalAI.Model(id: "Qwen3-4B-4bit")], freeGB: 30).isEmpty)
-        #expect(LocalAI.modelOrder([LocalAI.Model(id: ids[1])], freeGB: 30) == [ids[1]])
+        #expect(LocalAI.modelOrder([LocalAI.Model(id: "Qwen3-4B-4bit")], freeGB: 30, totalGB: 32).isEmpty)
+        #expect(LocalAI.modelOrder([LocalAI.Model(id: ids[1])], freeGB: 30, totalGB: 32) == [ids[1]])
+    }
+
+    @Test func unloadOnlyWhatWeLoadedAndIsIdle() {
+        let st = [LocalAI.Model(id: "a", state: "loaded"), LocalAI.Model(id: "b", state: "busy"), LocalAI.Model(id: "c", state: "not_loaded")]
+        let r = LocalAI.unloadTargets(["a", "b", "c", "x"], status: st)
+        #expect(r.unload == ["a"])
+        #expect(r.forget == ["b", "c", "x"])
+    }
+
+    @MainActor @Test func keeperReleasesAfterUse() async {
+        var state = ["e2b": "not_loaded", "mine": "loaded"]
+        var unloaded: [String] = []
+        let k = LocalAI.ModelKeeper()
+        k.statusFn = { state.map { LocalAI.Model(id: $0.key, state: $0.value) } }
+        k.unloadFn = { id in unloaded.append(id); state[id] = "not_loaded" }
+        k.begin("background")
+        await k.use("e2b") // まだ読み込まれていない → キャンパスハブが読み込ませた
+        await k.use("mine") // 学生が読み込んでいた → 降ろさない
+        state["e2b"] = "loaded"
+        k.begin("window")
+        k.end("background", after: 0)
+        await k.release() // 窓で使っているあいだは降ろさない
+        #expect(unloaded.isEmpty)
+        k.end("window", after: 0)
+        await k.release()
+        #expect(unloaded == ["e2b"])
+        #expect(state["mine"] == "loaded")
+        // 鍵の設定で断られたら、それからは降ろそうとしない
+        let k2 = LocalAI.ModelKeeper()
+        k2.statusFn = { [LocalAI.Model(id: "e2b", state: "loaded")] }
+        k2.unloadFn = { _ in throw LocalAI.Failure(message: "x", status: 403) }
+        k2.remember("e2b")
+        await k2.release()
+        #expect(k2.denied)
     }
 
     @Test func memoryErrorsAllowRetry() {

@@ -122,10 +122,14 @@ function deadlineRow(d) {
   const right = lbl
     ? chip(lbl, done ? 'ok' : d.status === 'notOpenYet' ? 'subtle' : 'warn', done ? 'checkCircle' : d.status === 'notOpenYet' ? 'clock' : 'question')
     : chip(remainingText(d.due), u === 'normal' ? 'accent' : color);
-  return `<button class="plain" data-act="openMoodle" data-url="${esc(d.url ?? '')}"><div class="deadline${u !== 'normal' ? ' hot' : ''}" style="--c:var(--${color})">`
+  const row = `<button class="plain" data-act="openMoodle" data-url="${esc(d.url ?? '')}"><div class="deadline${u !== 'normal' ? ' hot' : ''}" style="--c:var(--${color})">`
     + `<span class="bar"></span><div class="body"><div class="ttl">${esc(d.title)}</div>`
     + `${d.course ? `<div class="small">${esc(d.course)}</div>` : ''}`
     + `<div class="small">${Fmt.mdwhm(d.due)}${d.needsAction ? '' : '（提出済みかは未確認）'}</div></div>${right}</div></button>`;
+  // AI が提出済みと判断したもの：根拠の文と、まちがっていたときに戻すボタン
+  if (d.status !== 'submittedAI') return row;
+  return row + `<div class="aijudge">${icon('sparkles')}<span>AI がページの「${esc(d.aiEvidence ?? '')}」から提出済みと判断しました</span>`
+    + `${btn('ちがう（未提出に戻す）', 'rejectAISubmit', { url: d.url ?? '' }, 'soft mini')}</div>`;
 }
 
 /** 締切の書かれていないフォーム（コースのページで見つけたもの） */
@@ -169,16 +173,23 @@ function todoCard(limit = 30, { thisWeek = false } = {}) {
   return card({ title: 'やること（まだできていないこと）', ic: 'checklist', tinted: hot > 0, trail: `${all.length}件`, body });
 }
 
-function todoRow(t, tip = null) {
+/** 優先度の色（今日の優先タスク） */
+const PRIORITY_COLOR = { top: 'alert', high: 'warn', mid: 'accent', low: 'subtle' };
+
+/** rank：今日の優先タスクの順位（1 から）。付けると、順位と優先度・その理由を出す */
+function todoRow(t, tip = null, rank = null) {
   const done = S.doneIDs.includes(t.id);
+  const pr = rank != null ? TodayPlan.priority(t.tier) : null;
   const overdue = t.overdueHint || (t.due != null && t.due < Date.now());
   const soon = t.due != null && t.due < Date.now() + 86400e3;
   const color = done ? 'subtle' : overdue || soon ? 'alert' : 'accent';
   const right = t.due != null ? `${chip(remainingText(t.due), color)}<span class="tiny">${Fmt.mdhm(t.due)}</span>` : '';
   const mail = t.source === 'mail';
   return `<div class="todo${done ? ' done' : ''}" style="--c:var(--${done ? 'ok' : color})">`
+    + (pr ? `<span class="rank" style="--p:var(--${PRIORITY_COLOR[pr.level]})" title="今日の優先順位 ${rank}">${rank}</span>` : '')
     + `<button class="check" data-act="toggleDone" data-id="${esc(t.id)}" title="${done ? '未完了に戻す' : '完了にする'}">${icon(done ? 'checkCircle' : 'circle')}</button>`
     + `<button class="plain body" data-act="${mail ? 'openExternal' : 'openMoodle'}" data-url="${esc(t.url ?? '')}">`
+    + (pr ? `<div class="prio">${chip(pr.label, PRIORITY_COLOR[pr.level])}<span class="tiny">${esc(pr.why)}</span></div>` : '')
     + `<div class="ttl"><span class="tiny">${icon(mail ? 'mail' : 'book')}</span>${esc(t.title)}</div>`
     + `${t.detail ? `<div class="small">${esc(t.detail)}</div>` : ''}<div class="tiny" style="${overdue && !done ? 'color:var(--alert)' : ''}">${esc(t.reason)}</div>`
     + `${tip ? `<div class="tip">${icon('sparkles')}${esc(tip)}</div>` : ''}</button>`
@@ -226,7 +237,7 @@ function aiInvite(what) {
 /** 今日のタスク：順番はアプリが決め（TodayPlan）、AI がひとこと添える */
 function todayCard() {
   const now = Date.now();
-  if (S.moodle.state === 'loading') return card({ title: '今日のタスク', ic: 'sparkles', body: statusMsg('loading', 'Moodleから読み込み中…') });
+  if (S.moodle.state === 'loading') return card({ title: '今日の優先タスク', ic: 'sparkles', body: statusMsg('loading', 'Moodleから読み込み中…') });
   const items = TodayPlan.pick(todos(S, false, now, { thisWeek: true }), now);
   const t = S.today ?? {};
   const fresh = t.key === TodayPlan.key(items, now);
@@ -234,14 +245,15 @@ function todayCard() {
   let body = '';
   if (!items.length) body += statusMsg('info', '今日やるとよいことは見つかっていません。ゆっくり休んでね。');
   else {
+    body += '<div class="small">急ぐ順に並べています（期限切れ・24 時間以内 → 3 日以内 → もう出せるもの → そのほか）。</div>';
     if (fresh && t.summary) body += `<div class="todaysum">${icon('sparkles')}<span>${esc(t.summary)}</span></div>`;
     else if (t.loading || !fresh) body += `<div class="small"><span class="spin"></span> AI がひとことを考えています…</div>`;
     if (slots.length) body += `<div class="small">${icon('clock')} 今日の空き時間：${slots.map(x => `${Fmt.hm(x.start)}〜${Fmt.hm(x.end)}`).join('、')}</div>`;
-    body += items.map(x => todoRow(x, fresh ? t.tips?.[x.id] : null)).join('');
+    body += items.map((x, i) => todoRow(x, fresh ? t.tips?.[x.id] : null, i + 1)).join('');
     if (t.error && fresh) body += `<div class="small">AI のひとことを作れませんでした（${esc(t.error)}）。順番はアプリが決めています。</div>`;
   }
   body += `<div class="row">${btn(icon('refresh') + 'ひとことを作り直す', 'remakeToday', {}, 'soft', t.loading ? ' disabled' : '')}</div>`;
-  return card({ title: '今日のタスク', ic: 'sparkles', trail: `${items.length}件`, tinted: items.some(x => x.tier <= 1), body });
+  return card({ title: '今日の優先タスク', ic: 'sparkles', tour: 'today', trail: `${items.length}件`, tinted: items.some(x => x.tier <= 1), body });
 }
 
 // MARK: - 出席登録（出席キーワード登録のサイト。main/attendance.js）
@@ -934,6 +946,7 @@ const actions = {
     hub.act('openAttendance', args);
     navigate('campusSquare', 'browser');
   },
+  rejectAISubmit: d => hub.act('rejectAISubmit', d.url),
   hideCourse: d => hub.act('setCourseHidden', Number(d.id), true),
   showCourse: d => hub.act('setCourseHidden', Number(d.id), false),
   toggleMail: d => { if (V.mailOpen.has(d.id)) V.mailOpen.delete(d.id); else V.mailOpen.add(d.id); render(); },

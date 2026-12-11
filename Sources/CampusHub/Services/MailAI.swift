@@ -36,6 +36,15 @@ enum MailAI {
         "- 自信がないものは入れない。1 つも無ければ [] を返す。",
     ].joined(separator: "\n")
 
+    static let submitSystem = [
+        "あなたは、大学の Moodle の課題・小テスト・アンケートのページを読み、学生がもう提出（回答・受験）したかを確かめるアシスタントです。",
+        "ページそれぞれについて、次の形の JSON の配列だけを返してください（前置きや説明は書かない）。",
+        "[{\"n\": ページの番号, \"status\": \"submitted\" または \"notSubmitted\" または \"unknown\", \"evidence\": \"根拠にしたページの文\"}]",
+        "- submitted は、提出・回答・受験が済んだことがページにはっきり書かれているときだけ。evidence には、その部分をページの文のまま短く書き抜く（言いかえない・30字以内）。",
+        "- 下書き・未提出・提出なし・まだ受験していないと書かれていれば notSubmitted。",
+        "- 締切・開始や終了の日時・説明しか書かれていなければ unknown。迷ったら unknown。",
+    ].joined(separator: "\n")
+
     static let todaySystem = [
         "あなたは大学生の一日を手伝うアシスタントです。「今日やること」（順番はもう決まっている）と今日の空き時間を見て、次の形の JSON だけを返してください（前置きや説明は書かない）。",
         "{\"summary\": \"今日の進め方（60字以内の 1 文）\", \"tips\": [{\"n\": 項目の番号, \"text\": \"その項目の進め方のひとこと（40字以内）\"}]}",
@@ -183,6 +192,53 @@ enum MailAI {
             if receiptDateOK(due: forms[fi].due, receipts[ri]) { out.insert(fi) }
         }
         return out.sorted()
+    }
+
+    // MARK: - 提出の確認（プログラムで「未提出」「判定できない」になった課題を、AI にページを読ませて確かめる。Windows 版と同じ決まり）
+
+    static let submitBatch = 3
+    static let pageChars = 1200 // 1 ページあたりの文の長さ
+    /// 根拠に入っていれば「提出済み」としない言葉（未提出・下書き・受付の日時・頼む言い方）
+    static let submitNeg = #"未提出|提出なし|未回答|未受験|まだ|していません|ありません|下書き|開始予定|開始済み[:：]|終了済み[:：]|終了予定|ください|No submission|Not submitted|Draft|not yet|Opens?:|Opened:|Closes?:|Closed:"#
+    /// 根拠に、済んだことを表す言葉が無ければ「提出済み」としない
+    static let submitPos = #"済|しました|されました|完了|submitted|completed|finished|done"#
+
+    struct SubmitPage: Equatable { var title: String; var course: String?; var text: String }
+
+    private static func squash(_ s: String) -> String {
+        s.precomposedStringWithCompatibilityMapping.replacingOccurrences(of: #"\s+"#, with: "", options: .regularExpression)
+    }
+
+    /// AI に読ませる頼み
+    static func submitMessages(_ pages: [SubmitPage]) -> [[String: Any]] {
+        let body = pages.enumerated().map { i, p in
+            "[\(i + 1)] 題：\(p.title)\(p.course.map { "（授業：\($0)）" } ?? "")\nページ：\(clip(p.text, pageChars))"
+        }.joined(separator: "\n\n")
+        return [["role": "system", "content": submitSystem], ["role": "user", "content": body]]
+    }
+
+    /// 根拠を確かめる：ページの文にそのまま入っている・題名の一部ではない・済んだことを表す言葉がある・未提出などの言葉が無い。
+    /// 通れば根拠の文、通らなければ nil
+    static func verifiedEvidence(_ evidence: String?, page: SubmitPage) -> String? {
+        let e = squash(evidence ?? "").replacingOccurrences(of: #"^[「『"']+|[」』"']+$"#, with: "", options: .regularExpression)
+        guard (3...60).contains(e.count) else { return nil }
+        guard squash(page.text).contains(e), !squash(page.title).contains(e) else { return nil }
+        let has = { (p: String) in e.range(of: p, options: [.regularExpression, .caseInsensitive]) != nil }
+        guard !has(submitNeg), has(submitPos) else { return nil }
+        return e
+    }
+
+    /// 答えを読む。返すのは pages と同じ長さの配列：提出済みと確かめられたものは根拠の文、ほかは nil
+    static func parseSubmitAnswer(_ text: String, pages: [SubmitPage]) -> [String?] {
+        var out = [String?](repeating: nil, count: pages.count)
+        // 軽いモデルは、ページごとに別の配列（[…]\n[…]）で書くことがある（実機の E2B で確かめた）。1 つの配列にまとめて読む
+        let joined = text.replacingOccurrences(of: #"\]\s*\["#, with: ",", options: .regularExpression)
+        guard let arr = parseJSON(joined) as? [Any] else { return out }
+        for case let x as [String: Any] in arr {
+            guard let i = int(x["n"]).map({ $0 - 1 }), pages.indices.contains(i), x["status"] as? String == "submitted" else { continue }
+            out[i] = verifiedEvidence(x["evidence"] as? String, page: pages[i])
+        }
+        return out
     }
 
     // MARK: - 今日のタスク

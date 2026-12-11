@@ -122,6 +122,13 @@ const TIERS = [
 ];
 /** lisorizon-winX は、空きがモデル＋2 GB に満たないと読み込まない（README「保護」） */
 const LOAD_MARGIN_GB = 2;
+/**
+ * 学生が同時にほかのアプリを使っていても重くならないように（利用者が決めた：2026-12-11）。
+ * モデルが使うのは PC 全体のメモリの半分まで、読み込んだあとも 6 GB か全体の 25% の多いほうを空けておく
+ */
+const MODEL_SHARE = 0.5;
+const KEEP_FREE_GB = 6;
+const KEEP_FREE_SHARE = 0.25;
 const GiB = 1024 ** 3;
 
 /** この PC に入れるモデル（メモリで動くものだけ。軽い順） */
@@ -144,15 +151,22 @@ function tierPlan(st, totalBytes = os.totalmem()) {
 
 /**
  * 聞く順（はじめに使うモデル → だめなときに聞き直すモデル）。入っている 3 つのうち、
- * 今の空きメモリで読み込めるいちばん賢いものから、軽い順に並べる。どれも入っていなければ空。
+ * 学生のぶんのメモリを残して読み込めるいちばん賢いものから、軽い順に並べる。どれも入っていなければ空。
  * 空き：今の空き＋読み込み済みの 3 つが使っている分（lisorizon-winX は、使っていないモデルを降ろして入れ替える）。
+ * 読み込めるのは need が全体の MODEL_SHARE 以下で、読み込んだあとも KEEP_FREE_GB か全体の KEEP_FREE_SHARE の多いほうが空くもの。
+ * 読み込み済みのものは、それ以上メモリを使わないので使ってよい。
  * 読み込めるものが無いときも、いちばん軽いものを試す（lisorizon-winX が判断し、だめなら memory_low で断る）
  */
-function modelOrder(st, freeBytes = os.freemem()) {
+function modelOrder(st, freeBytes = os.freemem(), totalBytes = os.totalmem()) {
   const plan = tierPlan(st, Infinity).filter(t => t.installed);
   if (!plan.length) return [];
+  const total = totalBytes / GiB;
   const free = freeBytes / GiB + plan.filter(t => t.loaded).reduce((n, t) => n + TIERS.find(x => x.key === t.key).need, 0);
-  const fits = t => t.loaded || TIERS.find(x => x.key === t.key).need + LOAD_MARGIN_GB <= free;
+  const keep = Math.max(LOAD_MARGIN_GB, KEEP_FREE_GB, total * KEEP_FREE_SHARE);
+  const fits = t => {
+    const need = TIERS.find(x => x.key === t.key).need;
+    return t.loaded || (need <= total * MODEL_SHARE && need + keep <= free);
+  };
   const best = [...plan].reverse().find(fits) ?? plan[0];
   return plan.slice(0, plan.indexOf(best) + 1).reverse().map(t => t.id);
 }
@@ -192,6 +206,101 @@ function isMemoryError(e) {
 function retryNote(code, next) {
   return code === 'empty_answer' ? `答えが返ってこなかったため、${next} で聞き直しました` : `メモリが足りないため、${next} で聞き直しました`;
 }
+
+// MARK: - 使い終わったら降ろす
+
+/** モデルを降ろす（lisorizon-winX の POST /api/v1/models/unload）。鍵の設定によっては 403 で断られる */
+async function unload(id) {
+  const r = await fetch(base() + '/api/v1/models/unload', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: id }), signal: AbortSignal.timeout(15000),
+  });
+  if (!r.ok) throw await apiError(r);
+}
+
+/**
+ * 降ろすもの：キャンパスハブが読み込ませたもの（ours）のうち、読み込み済みで使われていないもの。
+ * 使い中（busy）・読み込み中のものは、学生が lisorizon で使っているので手を出さず、覚えるのをやめる（forget）。
+ * もう降りているものも forget
+ */
+function unloadTargets(ours, st) {
+  const unload = [], forget = [];
+  for (const id of ours) {
+    const m = (st?.models ?? []).find(x => x.id === id);
+    (m?.state === 'loaded' ? unload : forget).push(id);
+  }
+  return { unload, forget };
+}
+
+/** 裏の仕事（メール・今日のタスク・提出の確認）が終わってから降ろすまで。続けて頼むときに読み込み直さないよう少しだけ待つ */
+const RELEASE_AFTER_BACKGROUND_MS = 15 * 1000;
+/** AI に聞くの窓：最後の答えから降ろすまで（続けて聞くことが多い）。窓を閉じたらすぐ */
+const RELEASE_AFTER_WINDOW_MS = 3 * 60 * 1000;
+
+/**
+ * モデルを、必要なときだけ読み込んでおく（利用者の依頼：2026-12-11）。
+ * lisorizon-winX は使っていないモデルを 10 分で降ろすが、キャンパスハブは裏でくり返し頼むので、ずっと載ったままになっていた。
+ * - use(id)：聞く前に呼ぶ。まだ読み込まれていなければ「キャンパスハブが読み込ませたもの」として覚える
+ *   （学生が自分で読み込んでいたモデルは降ろさない）
+ * - begin(who)／end(who, ms)：使っている人（'window'・'background'）。だれも使っていなくなって ms たったら降ろす
+ * Mac 版 LocalAI.ModelKeeper と同じ決まり
+ */
+class Keeper {
+  constructor({ statusFn = status, unloadFn = unload } = {}) {
+    this.statusFn = statusFn;
+    this.unloadFn = unloadFn;
+    this.ours = new Set();
+    this.users = new Set();
+    this.timer = null;
+    this.denied = false; // 鍵の設定で降ろせない（403）。lisorizon-winX の「10 分で降ろす」に任せる
+    this.onLog = () => {};
+  }
+
+  async use(id) {
+    if (this.denied) return;
+    const m = ((await this.statusFn())?.models ?? []).find(x => x.id === id);
+    if (!m || m.state === 'not_loaded') this.ours.add(id);
+  }
+
+  begin(who) {
+    this.users.add(who);
+    clearTimeout(this.timer);
+    this.timer = null;
+  }
+
+  /** who が使い終わった。だれも使っていなければ ms 後に降ろす（もっと早く降ろす予定があればそちら） */
+  end(who, ms) {
+    this.users.delete(who);
+    if (this.users.size || !this.ours.size) return;
+    const at = Date.now() + ms;
+    if (this.timer && this.at <= at) return;
+    clearTimeout(this.timer);
+    this.at = at;
+    this.timer = setTimeout(() => { this.timer = null; this.release(); }, ms);
+    this.timer.unref?.();
+  }
+
+  /** 今すぐ降ろす（だれも使っていなければ） */
+  async release() {
+    if (this.users.size || !this.ours.size) return;
+    const st = await this.statusFn();
+    if (!st) { this.ours.clear(); return; }
+    const { unload: targets, forget } = unloadTargets(this.ours, st);
+    for (const id of forget) this.ours.delete(id);
+    for (const id of targets) {
+      if (this.users.size) return; // 降ろしているあいだに、また使い始めた
+      this.ours.delete(id);
+      try {
+        await this.unloadFn(id);
+        this.onLog(`${tierTitle(id)} を降ろしました（使い終わったため）`, true);
+      } catch (e) {
+        this.onLog(`${tierTitle(id)} を降ろせませんでした（${e.code ?? e.status ?? e.message}）。lisorizon-winX が 10 分後に降ろします`, false);
+        if (e.status === 403) { this.denied = true; this.ours.clear(); return; }
+      }
+    }
+  }
+}
+
+const keeper = new Keeper();
 
 /** モデルのダウンロードを頼む（進み具合は status().download） */
 async function pull(repo) {
@@ -383,5 +492,6 @@ module.exports = {
   addToolCalls,
   ensureShortcuts, parseInstallLocation, forgetInstallDir,
   REPO, RELEASES_PAGE, DEFAULT_PORT, port, exePath, status, start, openApp, TIERS, tiersFor, tierPlan, modelOrder, modelsOnDisk, tierTitle, isMemoryError, retryNote, emptyAnswer, pull,
+  unload, unloadTargets, Keeper, keeper, RELEASE_AFTER_BACKGROUND_MS, RELEASE_AFTER_WINDOW_MS, MODEL_SHARE, KEEP_FREE_GB, KEEP_FREE_SHARE,
   errorText, feedSSE, chat, pickInstaller, install,
 };

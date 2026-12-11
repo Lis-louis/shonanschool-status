@@ -129,4 +129,46 @@ import Testing
         #expect(GmailClient.clipBody("本文\n> 引用\n\n\n\nおわり", max: 100) == "本文\n\nおわり")
         #expect(GmailClient.clipBody(String(repeating: "あ", count: 50), max: 10).count == 10)
     }
+
+    // MARK: - 提出の確認（Windows 版と同じ例）
+
+    @Test func submitAnswerNeedsEvidenceOnThePage() {
+        let pages = [
+            MailAI.SubmitPage(title: "第7回課題", course: "情報", text: "提出ステータス 評定のために提出済み 評定ステータス 評定なし 残り時間 課題は期限内に提出されました"),
+            MailAI.SubmitPage(title: "第8回課題", course: "情報", text: "提出ステータス 下書き (未提出) 提出を編集する"),
+            MailAI.SubmitPage(title: "小テスト3", course: "数学", text: "開始済み: 2026年12月1日 終了済み: 2026年12月8日 この小テストは終了しました"),
+            MailAI.SubmitPage(title: "アンケート提出済み確認", course: "英語", text: "アンケート提出済み確認 アンケートに回答する"),
+        ]
+        let ans = #"[{"n":1,"status":"submitted","evidence":"評定のために提出済み"},{"n":2,"status":"submitted","evidence":"下書き (未提出)"},{"n":3,"status":"submitted","evidence":"終了済み: 2026年12月8日"},{"n":4,"status":"submitted","evidence":"アンケート提出済み確認"}]"#
+        #expect(MailAI.parseSubmitAnswer(ans, pages: pages) == ["評定のために提出済み", nil, nil, nil])
+        let made = #"[{"n":1,"status":"submitted","evidence":"提出が完了しました"},{"n":9,"status":"submitted","evidence":"x"}]"#
+        #expect(MailAI.parseSubmitAnswer(made, pages: pages) == [nil, nil, nil, nil])
+        #expect(MailAI.parseSubmitAnswer("わかりません", pages: pages) == [nil, nil, nil, nil])
+        // ページごとに別の配列で書いた答え（実機の E2B）も読む
+        let split = "[{\"n\": 2, \"status\": \"unknown\"}]\n[{\"n\": 1, \"status\": \"submitted\", \"evidence\": \"評定のために提出済み\"}]"
+        #expect(MailAI.parseSubmitAnswer(split, pages: pages) == ["評定のために提出済み", nil, nil, nil])
+        #expect(MailAI.verifiedEvidence("「評定のために 提出済み」", page: pages[0]) == "評定のために提出済み")
+    }
+
+    @Test func submitMessagesNumberThePages() {
+        let m = MailAI.submitMessages([MailAI.SubmitPage(title: "第7回課題", course: "情報", text: String(repeating: "あ", count: 3000))])
+        #expect(m[0]["content"] as? String == MailAI.submitSystem)
+        let u = m[1]["content"] as? String ?? ""
+        #expect(u.hasPrefix("[1] 題：第7回課題（授業：情報）\nページ："))
+        #expect(u.count < MailAI.pageChars + 60)
+    }
+
+    @Test func submittedByAIIsDoneAndDraftIsNot() {
+        #expect(SubmissionStatus.submittedAI.isDone)
+        #expect(!SubmissionStatus.draft.isDone)
+        #expect(SubmissionStatus.submittedAI.label == "提出済み（AI が確認）")
+        #expect(SubmissionStatus(rawValue: "draft") == .draft)
+    }
+
+    @Test func todayPriorities() {
+        #expect(TodayPlan.priorities.map(\.label) == ["最優先", "最優先", "高", "中", "中", "低"])
+        #expect(TodayPlan.priority(9).label == "低")
+        #expect(TodayPlan.priority(nil).label == "低")
+        #expect(TodayPlan.priority(2).why == "3 日以内が締切")
+    }
 }

@@ -51,7 +51,8 @@ struct MoodleSummary: View {
                     if !done.isEmpty || !doneForms.isEmpty {
                         DisclosureGroup("提出済み・回答済み（\(done.count + doneForms.count)件）") {
                             ForEach(done) { d in
-                                DeadlineRow(deadline: d) { store.openInApp(d.url ?? c.moodleUpcoming, service: .moodle) }
+                                DeadlineRow(deadline: d, action: { store.openInApp(d.url ?? c.moodleUpcoming, service: .moodle) },
+                                            onRejectAI: { store.rejectAISubmit(d.url) })
                             }
                             ForEach(doneForms) { f in
                                 FormRow(form: f) { store.openInApp(f.url ?? c.moodleUpcoming, service: .moodle) }

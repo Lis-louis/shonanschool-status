@@ -58,6 +58,8 @@ class AppStore {
     this.doneIDs = new Set(Array.isArray(saved.doneIDs) ? saved.doneIDs : []);
     /** 「コース（教材）」から外したコース（もう受けていないコースなど）の ID */
     this.hiddenCourses = new Set(Array.isArray(saved.hiddenCourses) ? saved.hiddenCourses.filter(Number.isSafeInteger) : []);
+    /** 「AI の判断を取り消す」を押した課題（ページの URL）。AI はもう提出済みにしない */
+    this.aiSubmitRejected = new Set(Array.isArray(saved.aiSubmitRejected) ? saved.aiSubmitRejected.filter(u => typeof u === 'string').slice(-300) : []);
     /** 外のアプリ向けの API の鍵（ハッシュだけ）: [{ id, name, hash, created, lastUsed }] */
     this.apiTokenList = Array.isArray(saved.apiTokens) ? saved.apiTokens.filter(t => t && typeof t.hash === 'string') : [];
 
@@ -157,7 +159,7 @@ class AppStore {
   save() {
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      fs.writeFileSync(this.file + '.tmp', JSON.stringify({ config: this.config, prefs: this.prefs, doneIDs: [...this.doneIDs], hiddenCourses: [...this.hiddenCourses], mailDataRemoved: this.mailDataRemoved, aiDefaultApplied: this.aiDefaultApplied, apiTokens: this.apiTokenList }, null, 2));
+      fs.writeFileSync(this.file + '.tmp', JSON.stringify({ config: this.config, prefs: this.prefs, doneIDs: [...this.doneIDs], hiddenCourses: [...this.hiddenCourses], aiSubmitRejected: [...this.aiSubmitRejected], mailDataRemoved: this.mailDataRemoved, aiDefaultApplied: this.aiDefaultApplied, apiTokens: this.apiTokenList }, null, 2));
       fs.renameSync(this.file + '.tmp', this.file);
     } catch (e) {
       this.diag('全体', `設定を保存できませんでした: ${e.message}`, false);
@@ -316,6 +318,21 @@ class AppStore {
     this.emit();
   }
 
+  /** AI が「提出済み」と判断した課題を、元の判定に戻す（まちがっていたとき）。同じ課題は、もう AI に聞かない */
+  rejectAISubmit(url) {
+    if (typeof url !== 'string' || !url) return;
+    this.aiSubmitRejected.add(url);
+    const snap = this.moodle.value;
+    for (const d of [...(snap?.deadlines ?? []), ...(snap?.notices ?? [])]) {
+      if (d.url === url && d.status === 'submittedAI') { d.status = d.aiPrev ?? 'unknown'; delete d.aiEvidence; }
+    }
+    this.diag('AI', '提出済みという AI の判断を取り消しました', true);
+    this.save();
+    this.updateNotifications();
+    this.emit();
+    this.smart.scheduleToday(0);
+  }
+
   toggleDone(id) {
     if (this.doneIDs.has(id)) this.doneIDs.delete(id); else this.doneIDs.add(id);
     this.save();
@@ -410,6 +427,8 @@ class AppStore {
       const snap = Parsers.parseMoodle(raw, this.config, log);
       await this.checkSubmissions(snap, s, log);
       delete snap.calendarDue;
+      // AI を使える人は、プログラムで「未提出」「判定できない」になったものを AI にも確かめてもらう（裏で）
+      this.smart.checkSubmissions(snap, this.pageTexts ?? new Map());
       // コースのページを見て回るのは時間がかかる（URL の活動が数百件）ので、締切を先に出してから裏で行う
       snap.forms = [];
       snap.formsLoading = true;
@@ -439,7 +458,9 @@ class AppStore {
       if (!Array.isArray(results)) { log('提出状況の確認: 結果を読めませんでした', false); return; }
       const byURL = new Map();
       for (const r of results) if (!byURL.has(r.url)) byURL.set(r.url, r);
-      const valid = ['unknown', 'submitted', 'notSubmitted', 'notOpenYet', 'form'];
+      const valid = ['unknown', 'submitted', 'notSubmitted', 'notOpenYet', 'form', 'draft'];
+      // 未提出・判定できないものの、提出状況の部分の文（AI に確かめてもらう。メモリの中だけ）
+      this.pageTexts = new Map(results.filter(r => typeof r.text === 'string' && r.text).map(r => [r.url, r.text.slice(0, 1500)]));
       for (const d of snap.deadlines) {
         const r = d.url && byURL.get(d.url);
         if (!r) continue;
@@ -465,6 +486,10 @@ class AppStore {
       const counts = {};
       for (const r of results) { const k = `${r.status}:${r.hit}`; counts[k] = (counts[k] ?? 0) + 1; }
       log(`提出状況の確認 ${results.length}件: ` + Object.entries(counts).map(([k, v]) => `${k}×${v}`).sort().join(' / '), true);
+      // 「提出したのに未提出と出る」の確かめ用：今週の締切で、済んでいないと判定したものを 1 件ずつ（課題名と判定の言葉だけ）
+      const week = Date.now() + 8 * 86400e3;
+      const open = snap.deadlines.filter(d => d.url && d.due <= week && ['notSubmitted', 'unknown', 'draft'].includes(d.status));
+      for (const d of open.slice(0, 15)) log(`未提出などと判定：${d.title}（${d.course ?? ''}）→ ${d.status}:${byURL.get(d.url)?.hit ?? ''}`, true);
       if (noticeTargets.length) {
         const doneN = noticeTargets.filter(n => Parsers.doneStatus(n.status)).length;
         log(`通知のうち課題などへのリンク ${noticeTargets.length}件: 提出済み ${doneN}件を「提出済みの通知」にまとめます`, true);

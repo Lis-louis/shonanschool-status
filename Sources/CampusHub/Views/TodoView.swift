@@ -40,19 +40,33 @@ struct TodoRow: View {
     var item: TodoItem
     /// 今日のタスクで AI が添えたひとこと
     var tip: String? = nil
+    /// 今日の優先タスクの順位（1 から）。付けると、順位と優先度・その理由を出す
+    var rank: Int? = nil
 
     var body: some View {
         let done = store.doneIDs.contains(item.id)
         let overdue = item.overdueHint || (item.due.map { $0 < .now } ?? false)
         let soon = item.due.map { $0 < .now.addingTimeInterval(86400) } ?? false
         let color: Color = done ? p.subtle : overdue || soon ? p.alert : p.accent
+        let pr = rank.map { _ in TodayPlan.priority(item.tier) }
         HStack(alignment: .top, spacing: 10) {
+            if let rank, let pr {
+                Text("\(rank)").font(.system(.caption, design: .rounded).weight(.heavy)).foregroundStyle(.white)
+                    .frame(width: 22, height: 22).background(priorityColor(pr.level), in: Circle())
+                    .help("今日の優先順位 \(rank)")
+            }
             Button { withAnimation { store.toggleDone(item.id) } } label: {
                 Image(systemName: done ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(done ? .green : color)
             }
             .buttonStyle(.plain).help(done ? "未完了に戻す" : "完了にする")
             Button(action: open) {
                 VStack(alignment: .leading, spacing: 3) {
+                    if let pr {
+                        HStack(spacing: 6) {
+                            Chip(text: pr.label, color: priorityColor(pr.level))
+                            Text(pr.why).font(.caption2).foregroundStyle(p.subtle)
+                        }
+                    }
                     HStack(alignment: .firstTextBaseline) {
                         Image(systemName: item.source == .mail ? "envelope" : "book.closed").font(.caption).foregroundStyle(p.subtle)
                         Text(item.title).font(.system(.callout, design: .rounded).weight(.semibold))
@@ -77,6 +91,16 @@ struct TodoRow: View {
             }
         }
         .opacity(done ? 0.6 : 1)
+    }
+
+    /// 優先度の色（Windows 版 PRIORITY_COLOR と同じ）
+    private func priorityColor(_ level: String) -> Color {
+        switch level {
+        case "top": p.alert
+        case "high": p.warn
+        case "mid": p.accent
+        default: p.subtle
+        }
     }
 
     private func open() {
