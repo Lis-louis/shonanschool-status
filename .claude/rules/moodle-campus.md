@@ -1,0 +1,113 @@
+---
+paths:
+  - "windows/src/main/scripts.js"
+  - "windows/src/main/parsers.js"
+  - "windows/src/renderer/logic.js"
+  - "Sources/CampusHub/Web/Scripts.swift"
+  - "Sources/CampusHub/Models/Domain.swift"
+  - "Sources/CampusHub/Services/{DateExtractor,DeadlineNotifier}.swift"
+  - "Sources/CampusHub/Views/{HomeView,ServicePages,TodoView,CalendarView,Components}.swift"
+---
+
+# 課題・通知・時間割・休講・カレンダー
+
+## Mac で確認が必要な変更（Windows 上で書いたもの）
+
+以下の Swift の変更は Windows 上で書いたもの。2026-11-24 に Mac で `swift build`・`swift test`（38件）・`scripts/build-app.sh` が通り、
+実データの診断ログで「通知のうち課題などへのリンク N件: 提出済み M件…」が出ることも確認した。
+画面を操作しての確認はまだなので、各項目の確認手順で確かめたら、その項目を消すこと。
+
+### 2026-11-24：提出済みの課題についての Moodle 通知を一覧から外す
+- 発端：Moodle の「通知」に「提出期限 …: 第7回課題」など、もう提出した課題の通知が並んでいた。
+- Windows 版で修正・実データで確認済み：通知のリンク先が `/mod/*/view.php?id=…` なら、締切と同じ
+  `moodleSubmissionStatus` でページを確かめ、提出済み・回答済みなら「提出済み・回答済みの課題の通知（N件）」に折りたたむ
+  （ホームの通知3件からも外す）。小テストの「もう一度受験する」も受験済みとして扱うよう判定語に追加。
+- Mac 版に同じ変更を入れた（**Mac でビルド済み・画面での確認はまだ**）：
+  - `Models/Domain.swift`：`MoodleNotice.status`・`linksToActivity`
+  - `Store/AppStore.swift`：`checkSubmissions` で通知のリンク先も確認
+  - `Views/ServicePages.swift`：通知カードを未提出／提出済みに分け、`noticeRow` を追加
+  - `Views/HomeView.swift`：提出済みの通知を出さない（`activeNotices` を追加）
+  - `Web/Scripts.swift`：判定語に「もう一度受験する」「Re-attempt quiz」
+- 確認手順：Moodle 画面の「通知」で、提出済みの課題の「提出期限 …」が下の折りたたみに入ること。診断ログに
+  「通知のうち課題などへのリンク N件: 提出済み M件…」が出ること。
+
+### 2026-11-24：もう受けていないコースを「コース（教材）」から外す・戻す
+- Windows 版で実装・確認済み（0.3.1）：各コースの右に「非表示」、外したものは「非表示にしたコース（N件）」に入り「戻す」で戻る。
+  保存先は settings.json の `hiddenCourses`（コース ID の配列）。
+- Mac 版に同じ変更を入れた（**Mac でビルド済み・画面での確認はまだ**）：
+  - `Store/AppStore.swift`：`hiddenCourseIDs`（UserDefaults `hiddenCourseIDs.v1`）と `setCourseHidden(_:_:)`
+  - `Views/ServicePages.swift`：コース一覧を表示中／非表示に分け、`courseRow(_:hidden:)` を追加（目のアイコンのボタン）
+- 確認手順：Moodle 画面の「コース（教材）」で「非表示」を押す → 下の「非表示にしたコース」に移る →「戻す」で元に戻る。
+  アプリを再起動しても非表示が保たれること。
+
+### 2026-11-24：時間割のコマを押すと、対応する Moodle のコースを開く
+- Windows 版で実装・実データで確認済み（0.3.2）：`logic.js` の `Timetable.moodleCourse`。
+  科目コード（時間割 `B31L07K1` ⇔ Moodle 短縮名 `…-B31L07K101`）→ 科目名（【担当】・[曜限]・学期・全角半角を無視）の順に照合し、
+  同名が複数なら曜限と今の学期で選ぶ。実際の時間割16コマすべてが正しいコースに対応した。
+  表記ゆれ（「心理をよむ」⇔「心理を読む」、カタカナ⇔ひらがな）は2文字組の似ている度合いで拾う。英数字が違う（基礎1⇔基礎2、実習A⇔実習B）ものは結び付けない。
+  対応するコースが無いときは「Moodleで探す」＝ `course/search.php?search=科目名` を開く（他の学生の時間割でも必ず押せるように）。
+  正しいコースを抜いた一覧で試し、16コマとも別のコースに誤って結び付かないことを確認済み。
+- Mac 版に同じ変更を入れた：
+  - `Models/Domain.swift`：`Timetable.courseKey`・`Timetable.moodleCourse(in:text:day:period:)`
+    → **Windows の swiftc でこのファイルだけコンパイル・実行し、Windows 版と同じ結果になることは確認済み**
+  - `Views/Components.swift`：`ClassCell` に `day` を追加し、対応コースがあればボタンにして「Moodle」ラベルを出す（**Mac でビルド済み・画面での確認はまだ**。`@Environment(AppStore.self)` を使うようになった）
+  - `Views/HomeView.swift`・`Views/ServicePages.swift`：`ClassCell(..., day:)` を渡す
+  - `Tests/CampusHubTests/CampusHubTests.swift`：`TimetableCourseTests` を追加（Mac で実行・合格）
+- 確認手順：ホームの「今日の授業」と Campus Square の「時間割」で、コマの右に「Moodle」が出て、押すとそのコースが開くこと。
+
+### 2026-11-25：コースのページに置かれた Google フォームの課題を読み込む（0.3.7）
+- 発端：Google フォームの提出課題が表示されていなかった。締切はカレンダー（未完了の課題）からしか読んでおらず、
+  コースのページに「URL」リソースやラベルのリンクとして置かれたフォームは一度も見ていなかった（診断ログで外部フォーム 0件）。
+- Windows 版で修正・実データで確認済み：
+  - `scripts.js` の `moodleCourseForms`：受講中のコース（非表示・終了したものは除く）のページを開き、外部フォームへのリンクを持つ活動を探す。
+    URL の活動は `mod/url/view.php?id=…&forceview=1` を開いてリンク先を確かめる（今のセクション・フォームらしい名前・新しいセクションの順、最大500件）。
+    確かめた結果は `store.formCache` に覚えて次からは開かない。サブセクション（Moodle 4.5）は中の活動を別に数え、外側のセクション名も使う。
+  - `parsers.js` の `parseCourseForms`：締切は 日付欄 → 名前の「締切：12月2日」→ 説明文の「〜まで」のすぐ近くの日付（`findMarked`）。
+    「次回授業前日」「次回授業開始前まで」はセクションの日の6日後 23:59、「15:30まで」はセクションの日のその時刻。
+    セクション名の日付は授業の日なので、2か月より先になるなら前の年（「6月2日」→ 今年の6月）。1か月以上前の回・締切を過ぎたものは出さない。
+    締切の書かれていないものは `snap.forms`（今の回＝ recent だけホームの「やること」へ、前の回は Moodle 画面に折りたたむ）。
+  - `moodleFetch` で月のカレンダーも読み、「未完了の課題」に出ない締切（提出ボタンのない課題）のページに外部フォームがあれば締切に加える。
+  - コースのページの確認は時間がかかる（実データで URL 401件・約50秒）ので、締切を先に表示して裏で行う（`scanCourseForms`）。
+  - 実データ：「提出課題（締切：11月25日 23:59）」「提出課題（締切：次回授業前日夜23:59まで）→ 12/1 23:59」など4件が締切つきで出た。前学期のフォームは出ない。
+- Mac 版に同じ変更を入れた：
+  - `Web/Scripts.swift`：`moodleCourseForms`・`moodleFetch` は Windows 版と同一の文字列。`MoodleParser.parseCourseForms`・`activityDue`・`cmID`
+    → **Windows の swiftc で Domain・Config・MailClassifier・Scripts をコンパイルし、Windows 版のテストと同じ例で同じ結果になることを確認済み**
+  - `Models/Domain.swift`：`MoodleForm`、`MoodleSnapshot.calendarDue・forms・formsLoading`、`Course.endDate`
+  - `Services/DateExtractor.swift`：`DateExtractor.findMarked`
+  - `Store/AppStore.swift`：`checkSubmissions` でカレンダーだけの締切も確認、`scanCourseForms`（裏で実行・`formCache`）、`todos` にフォーム（**未ビルド**）
+  - `Views/Components.swift`：`FormRow`、`Views/ServicePages.swift`：課題・締切カードにフォームを表示（**未ビルド**）
+  - `Tests/CampusHubTests/CampusHubTests.swift`：`CourseFormsTests`（未実行）
+- 確認手順：Moodle 画面の「課題・締切」に Google フォームの提出課題が締切つきで出ること。読み込み直後は「…確認しています…」が出て、しばらくすると増えること。
+  診断ログに「コースのページ N件（…）から外部フォーム: 締切あり …」が出ること。
+
+### 2026-11-24：ホームの「やること」を今週の分だけにする
+- Windows 版で実装・実データで確認済み（0.3.3）：`logic.js` の `todos(S, …, { thisWeek: true })`（ホームだけ。Moodle 画面の「課題・締切」は従来どおり全部）。
+  - 受付開始前（notOpenYet）は出さない。「あと○日」（切り捨て）が 8 以上の Moodle の締切は出さない。
+  - 例外（早めに出ている課題）：締切が先でも、もう提出できる（notSubmitted / form）か、Campus Square の休講（休講ページの表・ポータルの「休講」を含む行）に
+    今日〜締切の間のその科目の休講があれば出す。理由欄に「○月○日が休講なので早めに出ている課題です」などと出る。
+  - 隠した件数は「あと8日以上先・受付開始前の課題 N件は…」として出し、押すと Moodle 画面へ。
+  - 実データ：17件 → 3件（隠した14件はすべて受付開始前）。
+  - **休講の読み取りを修正（0.3.5）**：休講補講参照ページの初期表示はコマ形式（1週間分のマス目・入れ子の表）で、従来の largestTable では
+    表示設定のフォームしか読めていなかった（常に0行）。`scripts.js` の `campusCancellations` で、ページのフォームを
+    「一覧形式・変更情報のみ・履修中のみ・今日から5週間」で送って `table.normal` を読む（行の class：kyuko-kyuko=休講 / kyuko-hoko=補講 / kyuko-kyoshitsu=教室変更）。
+    列は 日付・時限・時間割コード・科目・区分・教室。休講補講参照以外のページが設定されていれば従来の largestTable。
+    実データで「12月19日(土) 1限 社会連携講座 補講」を読めた（全科目・10月〜1月では約100件、休講・補講の両方の class を確認）。
+    締切の科目との照合は科目名に加えて時間割コード（Moodle 短縮名 …-B31N04K101 → B31N04K1）でも行う。
+    Mac 版も同じ（`Web/Scripts.swift` の `campusCancellations` は Windows 版と同一の文字列であることを確認済み、`AppStore.fetchCampus`・`ThisWeek.courseCode`）。
+  - **表示の修正（0.3.6）**：題名の「（今日から5週間）」と「教室」の列から「5週間その教室」と読めてしまうため、題名は「休講・補講・教室変更」、
+    列名は「この日の教室」にし、「どれも書かれている日の1回だけで、ほかの週はいつもどおり」と説明を付けた。各行は「日付 時限」＋区分のチップ＋
+    「この日だけ ○○ で授業（ほかの週はいつもの教室）」などの文。ホームのお知らせも「12月19日(土) 1限 科目 → 補講（この日だけ・教室）」。
+    書き方は `logic.js` の `ChangeList`／Mac `Domain.swift` の `enum ChangeList`（swiftc で確認済み）。Mac の `ServicePages.swift`・`HomeView.swift` は**Mac でビルド済み・画面での確認はまだ**。
+- Mac 版に同じ変更を入れた：
+  - `Models/Domain.swift`：`enum ThisWeek`（isLater・guessDate・cancellations・cancelledBefore）→ **swiftc でコンパイル・実行し Windows 版と同じ結果を確認済み**
+  - `Store/AppStore.swift`：`todos(…, thisWeek:)`（**Mac でビルド済み・画面での確認はまだ**）
+  - `Views/TodoView.swift`：`TodoCard(thisWeek:)` と隠した件数の案内、`Views/HomeView.swift`：`TodoCard(limit: 6, thisWeek: true)`（**Mac でビルド済み・画面での確認はまだ**）
+  - `Tests/CampusHubTests/CampusHubTests.swift`：`ThisWeekTests`（Mac で実行・合格）
+- 確認手順：ホームの「やること」に受付開始前・あと8日以上先が出ず、下に「…N件は、Moodle の『課題・締切』で見られます」が出ること。
+
+### カレンダーの読み直しと締切の通知（元は API の節の末尾にあった）
+
+- 「更新」のあと、カレンダーの Moodle の予定を今月だけ読み直していたため、来月などを開いたまま更新するとその月の予定が消えたままだった。
+  読み込み済みの月も読み直す（Mac `AppStore.monthsToReload`／Windows `store.js` の `monthsToReload`、テストあり）。
+- Mac 版の締切の通知が、「完了」にしたやることも通知していた（Windows 版は出さない）。`doneIDs` を除き、「完了」の切り替えで予定を入れ直す。
+- **未確認**：画面での確認（カレンダーで来月を開いて ⌘R → 予定が残ること／Mac で「完了」にした締切の通知が来ないこと）。
