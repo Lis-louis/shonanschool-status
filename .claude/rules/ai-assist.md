@@ -42,9 +42,7 @@ paths:
   - 2026-12-08 に実機（31 GB・空き 25 GB）で 12B が選ばれて答えることを確認。**未確認**：メモリが足りないときに軽いモデルで聞き直すところ（このPCでは起こせなかった）、3 つを続けて入れるところ。
 - **0.8.0 の不具合（友だちの PC で入らなかった）**：lisorizon-winX のインストーラー（Tauri の NSIS・currentUser）の既定の入れ先は `%LOCALAPPDATA%\lisorizon-winX`（設定・モデルと同じフォルダ）なのに、
   `%LOCALAPPDATA%\Programs\lisorizon-winX` だけを見ていたため「入れ終わりましたが、見つかりません」になった。0.8.1 でレジストリの InstallLocation（HKCU の Uninstall\lisorizon-winX）・既定の場所・Programs・running.json の順に見る（`WinX.exePath`）。
-  開発機は前に入れ先を選んだため Programs にあり、気づかなかった。生成された installer.nsi（`C:\lzw
-elease
-sisd\`）で確かめた：/S でもスタート メニューとデスクトップのショートカットを作る（/NS なら作らない）。
+  開発機は前に入れ先を選んだため Programs にあり、気づかなかった。生成された installer.nsi（`C:\lzw\release\nsis\x64\`）で確かめた：/S でもスタート メニューとデスクトップのショートカットを作る（/NS なら作らない）。
 - 入れたあと（キャンパスハブが入れたときだけ）、ショートカットが無ければ念のため作る（`WinX.ensureShortcuts`）。
 - **未確認**：0.8.1 で、まだ入っていない PC での「lisorizon-winX を入れて使えるようにする」（0.8.0 は友だちの PC で失敗）／「おすすめのモデルを入れる」／「このページから」を Moodle の小テストで／解き方モードの画面での見た目／Google フォームの実物で答えの正しさ。
 - **Mac 版（lisorizon-MLX・0.9.0）**：Windows 版と同じモード・同じ指示・同じ 3 段とメモリの選び方。**指示の文を変えるときは両方**（`assist-prompts.js` ⇔ `Services/AssistPrompts.swift`。文が同じことは node で確かめた）。
@@ -63,7 +61,7 @@ sisd\`）で確かめた：/S でもスタート メニューとデスクトッ�
   - 実機の Gemma 4 は指示に反して `$x$`・`\text{H}_2` などを書くので、表示で普通の文字にする（`plainMath`・`tex`。両方で同じ例の試験）。
   - 答えが空のまま終わった（途中でモデルを降ろされた）ときも、軽いモデルで聞き直す（code `empty_answer`、`retryNote`）。実機で 12B が途中で降ろされて「答えが返ってきませんでした」で止まっていた。
   - Mac だけ：⌘V で貼った画像・窓に落とした画像で聞く（`Assist.askImage`・`pastedImage`）、待ち時間「モデルを読み込んでいます…（N 秒）」（`AssistEntry.waitingText`）、「表示」メニューの「AI に聞く」（⌘⇧A）。
-  - この Mac には Node が無いので、Windows の試験は公式の Node（LTS）を一時的な場所に置いて `node --test` した。
+  - Windows の試験は、この Mac の Node（`/Volumes/suzudeta/dev/devtools/node/bin/node`）で `node --test windows/test/*.test.js`。
 - **0.9.2（2026-12-09・保守）**：
   - Mac：更新の知らせをページの上に並べる（`safeAreaInset` で重ねていたため、スクロールした中身が下にもぐって隠れていた）。時限の時刻の空欄は「未設定（例 …）」。
   - AI に聞く（両方）：答えが空のときは `finish_reason` で分ける（`LocalAI.emptyAnswer(finish:)` ⇔ `WinX.emptyAnswer`）。途中で切れた＝軽いモデルで聞き直す／`length`＝聞き直さず「よく考えてから答える」をオフにするよう伝える。

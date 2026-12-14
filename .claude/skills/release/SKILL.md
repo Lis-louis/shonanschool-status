@@ -25,7 +25,7 @@ description: キャンパスハブの新しい版を出す・配布や自動更�
 - `scripts/build-pkg.sh`＋`packaging/macos/`（画面は鈴 Suzu のインストーラーと同じ流れ）。`.github/workflows/release-mac.yml` が version を上げた push で同じ Release に `.pkg` を足す。
 - 自分で更新する道：README の方法 B（`git clone` → `./scripts/build-app.sh --install`、更新は `git pull` → 同じコマンド）。
   .pkg で入れたアプリも入れ替えられるよう、postinstall で持ち主をユーザーにし、build-app.sh は消せないときだけ sudo を使う。
-- **未確認**：実際にダウンロードした .pkg を別の Mac で入れること。
+- **未確認**：実際にダウンロードした .pkg を入れること（Mac はこの 1 台だけなので、確かめるならこの Mac で）。
 - 版は Windows 版と共通で、`windows/package.json` の `version` が唯一の元（`build-app.sh` が Info.plist の
   `CFBundleShortVersionString` に入れる。`APP_VERSION` で上書き可）。.app は arm64 + x86_64 のユニバーサル（`ARCHS="arm64"` で片方だけ）。
 - アプリ側：`Sources/CampusHub/Services/AppUpdater.swift` は**お知らせだけ**。.app で起動したときだけ、起動10秒後と3時間ごとに
