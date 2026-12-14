@@ -1,6 +1,6 @@
 'use strict';
 // アプリ内ブラウザ（公式サイトをそのまま表示）。
-// - 大学のドメイン以外へのリンクは既定のブラウザで開く
+// - 大学のドメイン以外へのリンクは既定のブラウザで開く（Google のスライド・ドキュメント・ドライブはアプリ内。SafeURL.opensInApp）
 // - 公式ログインページを開いたときだけ、保存済みのID・パスワードを自動入力する
 // - 教材のダウンロード（ダウンロード フォルダ）・課題ファイルのアップロード（標準のファイル選択）に対応
 
@@ -54,7 +54,7 @@ class BrowserController {
     wc.on('did-start-loading', sync);
     wc.on('did-stop-loading', sync);
     wc.on('page-title-updated', sync);
-    wc.on('did-navigate', () => { remember(); sync(); });
+    wc.on('did-navigate', () => { remember(); sync(); this.googleHint(wc.getURL()); });
     wc.on('did-navigate-in-page', () => { remember(); sync(); });
     wc.on('did-finish-load', () => {
       sync();
@@ -68,14 +68,15 @@ class BrowserController {
       this.setMessage(`ページを開けませんでした：${desc}`);
     });
 
-    // 大学以外のサイト・メールリンク等は既定のアプリで開く
+    // 大学・Google のスライドなど以外のサイト・メールリンク等は既定のアプリで開く
+    const inApp = url => SafeURL.opensInApp(url, this.store.config.trustedDomain, wc.getURL());
     const guard = (e, url, isMain) => {
       let u;
       try { u = new URL(url); } catch { return; }
       if (['about:', 'blob:', 'data:', 'javascript:'].includes(u.protocol)) return;
-      if (isMain && !SafeURL.isTrusted(url, this.store.config.trustedDomain)) {
+      if (isMain && !inApp(url)) {
         e.preventDefault();
-        if (EXTERNAL_SCHEMES.includes(u.protocol)) shell.openExternal(url);
+        if (EXTERNAL_SCHEMES.includes(u.protocol)) this.openOutside(url);
       }
     };
     wc.on('will-navigate', e => guard(e, e.url, e.isMainFrame));
@@ -83,10 +84,10 @@ class BrowserController {
 
     // target=_blank / window.open は同じ画面で開く（「閉じる」で戻れるよう、開く前のページを覚えておく）
     wc.setWindowOpenHandler(({ url }) => {
-      if (SafeURL.isTrusted(url, this.store.config.trustedDomain)) {
+      if (inApp(url)) {
         this.returnURL = wc.getURL();
         wc.loadURL(url).catch(() => {});
-      } else if (/^https?:/i.test(url)) shell.openExternal(url);
+      } else if (/^https?:/i.test(url)) this.openOutside(url);
       return { action: 'deny' };
     });
 
@@ -110,6 +111,27 @@ class BrowserController {
     if (this.hasLoaded) this.load(url);
     if (reason === 'crashed') this.setMessage('ページが応答しなくなったため、開き直しました。');
     else this.store.emit();
+  }
+
+  /** Google のログインを初めて開いたとき、大学のアカウントで入ること・開けないときの道を知らせる */
+  googleHint(url) {
+    if (this.googleHinted || SafeURL.host(url) !== 'accounts.google.com') return;
+    this.googleHinted = true;
+    this.setMessage('Google には大学のアカウントでログインしてください。うまくいかないときは右上の … から「既定のブラウザで開く」を選べます。');
+  }
+
+  /** 既定のブラウザに渡す。渡したこと・失敗したことを画面と診断ログに出す（押しても何も起きないように見えないよう） */
+  openOutside(url) {
+    let host = url;
+    try { host = new URL(url).host || url; } catch {}
+    const label = this.service === 'moodle' ? 'Moodle' : 'Campus Square';
+    shell.openExternal(url).then(() => {
+      this.setMessage(/^mailto:/i.test(url) ? 'メールのアプリで開きました。' : `${host} は既定のブラウザで開きました。`);
+      this.store.diag?.(label, `既定のブラウザで開く: ${host}`, true);
+    }, err => {
+      this.setMessage(`${host} を既定のブラウザで開けませんでした。`);
+      this.store.diag?.(label, `既定のブラウザで開けませんでした: ${host}（${err?.message || err}）`, false);
+    });
   }
 
   /** アプリ終了時など、作り直しをやめる */

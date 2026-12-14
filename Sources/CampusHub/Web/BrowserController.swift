@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 import WebKit
 
 /// アプリ内ブラウザ（公式サイトをそのまま表示）。
-/// - 大学のドメイン以外へのリンクは既定のブラウザで開く
+/// - 大学のドメイン以外へのリンクは既定のブラウザで開く（Google のスライド・ドキュメント・ドライブはアプリ内。`SafeURL.opensInApp`）
 /// - 公式ログインページを開いたときだけ、保存済みのID・パスワードを自動入力する
 /// - ファイルのダウンロード（教材）・アップロード（課題提出）に対応
 @MainActor
@@ -17,6 +17,8 @@ final class BrowserController: NSObject, WKNavigationDelegate, WKUIDelegate, WKD
     @ObservationIgnored private var downloadNames: [ObjectIdentifier: URL] = [:]
     /// window.open を同じ画面で開く前のページ（ページの「閉じる」ボタンで戻る先）
     @ObservationIgnored private var returnURL: URL?
+    /// Google のログインの案内を出したか（起動につき一度）
+    @ObservationIgnored private var googleHinted = false
 
     /// 「出席を登録」から開いたとき：ログインのあと、授業一覧でこの授業を選ぶ（Attendance.open）
     struct PendingAttendance { enum Stage { case list, selected }; var args: [String]; var stage: Stage; var at: Date }
@@ -95,7 +97,30 @@ final class BrowserController: NSObject, WKNavigationDelegate, WKUIDelegate, WKD
     // MARK: WKNavigationDelegate
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { sync() }
-    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { sync() }
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        sync()
+        googleHint(webView.url)
+    }
+
+    /// Google のログインを初めて開いたとき、大学のアカウントで入ること・開けないときの道を知らせる
+    private func googleHint(_ url: URL?) {
+        guard !googleHinted, url?.host()?.lowercased() == "accounts.google.com" else { return }
+        googleHinted = true
+        message = "Google には大学のアカウントでログインしてください。うまくいかないときは右上の … から「既定のブラウザで開く」を選べます。"
+    }
+
+    /// 既定のブラウザに渡す。渡したこと・失敗したことを画面と診断ログに出す（押しても何も起きないように見えないよう）
+    private func openOutside(_ url: URL) {
+        let host = url.host() ?? url.absoluteString
+        let label = service == .moodle ? "Moodle" : "Campus Square"
+        if NSWorkspace.shared.open(url) {
+            message = url.scheme?.lowercased() == "mailto" ? "メールのアプリで開きました。" : "\(host) は既定のブラウザで開きました。"
+            store?.diag(label, "既定のブラウザで開く: \(host)")
+        } else {
+            message = "\(host) を既定のブラウザで開けませんでした。"
+            store?.diag(label, "既定のブラウザで開けませんでした: \(host)", ok: false)
+        }
+    }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         sync()
         Task {
@@ -148,10 +173,10 @@ final class BrowserController: NSObject, WKNavigationDelegate, WKUIDelegate, WKD
         guard let url = navigationAction.request.url, let scheme = url.scheme?.lowercased() else { return .allow }
         if ["about", "blob", "data", "javascript"].contains(scheme) { return .allow }
         let isMain = navigationAction.targetFrame?.isMainFrame ?? true
-        let trusted = SafeURL.isTrusted(url, domain: store?.config.trustedDomain ?? "")
-        if isMain && !trusted {
-            // 大学以外のサイト・メールリンク等は既定のアプリで開く
-            if ["http", "https", "mailto"].contains(scheme) { NSWorkspace.shared.open(url) }
+        let inApp = SafeURL.opensInApp(url, domain: store?.config.trustedDomain ?? "", from: webView.url)
+        if isMain && !inApp {
+            // 大学・Google のスライドなど以外のサイト・メールリンク等は既定のアプリで開く
+            if ["http", "https", "mailto"].contains(scheme) { openOutside(url) }
             return .cancel
         }
         return .allow
@@ -204,10 +229,10 @@ final class BrowserController: NSObject, WKNavigationDelegate, WKUIDelegate, WKD
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let url = navigationAction.request.url {
-            if SafeURL.isTrusted(url, domain: store?.config.trustedDomain ?? "") {
+            if SafeURL.opensInApp(url, domain: store?.config.trustedDomain ?? "", from: webView.url) {
                 returnURL = webView.url
                 webView.load(navigationAction.request)
-            } else if ["http", "https"].contains(url.scheme?.lowercased() ?? "") { NSWorkspace.shared.open(url) }
+            } else if ["http", "https"].contains(url.scheme?.lowercased() ?? "") { openOutside(url) }
         }
         return nil
     }

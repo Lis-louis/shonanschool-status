@@ -63,6 +63,17 @@
 - 2026-12-11 に Windows の実機（lisorizon-winX 0.1.11）で確認：E2B に 3 ページの提出確認を聞く（45 秒・提出済み／下書き／不明を正しく）→ 使い終わって E2B を降ろす。学生側の 12B は降ろさない（winX が自分の決まりで入れ替えた）。
 - **未確認**：友だちの PC での「提出したのに未提出」（診断ログの「未提出などと判定」を送ってもらう）／画面（順位・優先度・AI の判断と戻すボタン・案内の 0.13.0）／Mac すべて（check-mac の build・test、MLX の unload、終了時に降ろす）。
 
+## Moodle の Google スライドをアプリ内で開く（0.13.1・2026-12-14）
+
+- 依頼：コースの「URL」の活動（例：分室1用のGeegleスライド → docs.google.com/presentation）を押しても開かない。利用者の選択で**アプリ内ブラウザで開く**。
+- 調べたこと：Moodle と同じ形のページ（href・window.location.href・window.open・303・meta refresh・JS の移動）を手元で作り、0.13.0 の BrowserController で押すと、どれも既定のブラウザへ渡していた（shell.openExternal は呼ばれる）。
+  それでも実機の Chrome にはタブが開いていなかった。原因は特定できていない（本物の Moodle はこの PC の Electron からログインできず試せない）。
+- 決まり：`SafeURL.opensInApp`（Windows `config.js` ⇔ Mac `Config.swift`、同じ例の試験 `core.test.js`・`opensGoogleSlidesInApp`）。大学のドメイン＋ Google のスライド・ドキュメント・ドライブとそのログイン（`GOOGLE_HOSTS`・`*.googleusercontent.com`）。
+  **Google フォームは今まで通り既定のブラウザ**（`isGoogleForm`）。今のページが accounts.google.com なら、大学のアカウントのログイン（SSO）へ進めるよう、どの https もアプリ内。自動ログイン・テーマの CSS は今まで通り大学のドメインだけ（`isTrusted`）。
+- Google のログインを初めて開いたときに案内（大学のアカウントで／だめなら … →「既定のブラウザで開く」）。既定のブラウザへ渡したときは画面に「○○ は既定のブラウザで開きました」、診断ログに「既定のブラウザで開く: ホスト」（失敗も）。
+- 2026-12-14 に Windows（Electron）で本物の Google スライドの URL を開き、アプリ内で Google のログイン画面が出ることを確認。
+- **未確認**：大学の Google アカウントでアプリ内からログインできるか（Google が「安全でないブラウザ」として断ることがある。そのときは「既定のブラウザで開く」）／Mac の画面すべて／フォームなどを既定のブラウザに渡したときに本当に開くか（診断ログで確かめる）。
+
 ## 起動の演出（0.5.0・2026-12-03）
 
 - 鈴 AI（`../suzu_ai` の `Sources/SuzuLook`）と同じ lisorizon の演出。Mac は `Sources/CampusHub/Intro/`（コピー）、Windows は `renderer/intro.js`（canvas で描き直し）。

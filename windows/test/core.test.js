@@ -26,6 +26,25 @@ test('大学のドメインはサブドメインだけ一致', () => {
   assert.ok(!SafeURL.isTrusted('http://moodle2026.shonan-it.ac.jp/', d));
 });
 
+test('アプリ内ブラウザで開くもの：大学と Google のスライドなど（フォームは既定のブラウザ）', () => {
+  const d = 'shonan-it.ac.jp';
+  const slide = 'https://docs.google.com/presentation/d/1YCb3eVRDP5vpmqgtqLLldhQRP3m4VBpqAtjgAWiq8Pk/edit?usp=sharing';
+  assert.ok(SafeURL.opensInApp('https://moodle2026.shonan-it.ac.jp/mod/url/view.php?id=1', d));
+  assert.ok(SafeURL.opensInApp(slide, d));
+  assert.ok(SafeURL.opensInApp('https://drive.google.com/file/d/x/view', d));
+  assert.ok(SafeURL.opensInApp('https://accounts.google.com/ServiceLogin?continue=x', d));
+  assert.ok(SafeURL.opensInApp('https://lh3.googleusercontent.com/a.png', d));
+  assert.ok(!SafeURL.opensInApp('https://docs.google.com/forms/d/e/x/viewform', d));
+  assert.ok(!SafeURL.opensInApp('https://forms.gle/abc', d));
+  assert.ok(!SafeURL.opensInApp('http://docs.google.com/presentation/d/x', d));
+  assert.ok(!SafeURL.opensInApp('https://docs.google.com.evil.example/', d));
+  assert.ok(!SafeURL.opensInApp('https://www.youtube.com/watch?v=x', d));
+  assert.ok(!SafeURL.opensInApp('mailto:a@b', d));
+  // Google のログインから大学のアカウントのログイン（SSO）へ進むときだけ、ほかのサイトもアプリ内
+  assert.ok(SafeURL.opensInApp('https://idp.example.org/saml', d, 'https://accounts.google.com/v3/signin'));
+  assert.ok(!SafeURL.opensInApp('https://idp.example.org/saml', d, slide));
+});
+
 test('Campus Square のURLからセッションの値を除く', () => {
   assert.equal(SafeURL.stableCampusURL('https://portal.shonan-it.ac.jp/campusweb/campussquare.do?_flowExecutionKey=_c1_k2&_flowId=RSW0001000-flow&x=1#top'),
     'https://portal.shonan-it.ac.jp/campusweb/campussquare.do?_flowId=RSW0001000-flow');

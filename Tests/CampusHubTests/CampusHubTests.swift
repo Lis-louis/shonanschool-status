@@ -19,6 +19,26 @@ import Testing
         #expect(!SafeURL.isTrusted(URL(string: "http://moodle2026.shonan-it.ac.jp/"), domain: d))
     }
 
+    /// Windows 版 core.test.js の「アプリ内ブラウザで開くもの」と同じ例
+    @Test func opensGoogleSlidesInApp() {
+        let d = "shonan-it.ac.jp"
+        let u = { (s: String) in URL(string: s) }
+        let slide = "https://docs.google.com/presentation/d/1YCb3eVRDP5vpmqgtqLLldhQRP3m4VBpqAtjgAWiq8Pk/edit?usp=sharing"
+        #expect(SafeURL.opensInApp(u("https://moodle2026.shonan-it.ac.jp/mod/url/view.php?id=1"), domain: d))
+        #expect(SafeURL.opensInApp(u(slide), domain: d))
+        #expect(SafeURL.opensInApp(u("https://drive.google.com/file/d/x/view"), domain: d))
+        #expect(SafeURL.opensInApp(u("https://accounts.google.com/ServiceLogin?continue=x"), domain: d))
+        #expect(SafeURL.opensInApp(u("https://lh3.googleusercontent.com/a.png"), domain: d))
+        #expect(!SafeURL.opensInApp(u("https://docs.google.com/forms/d/e/x/viewform"), domain: d))
+        #expect(!SafeURL.opensInApp(u("https://forms.gle/abc"), domain: d))
+        #expect(!SafeURL.opensInApp(u("http://docs.google.com/presentation/d/x"), domain: d))
+        #expect(!SafeURL.opensInApp(u("https://docs.google.com.evil.example/"), domain: d))
+        #expect(!SafeURL.opensInApp(u("https://www.youtube.com/watch?v=x"), domain: d))
+        #expect(!SafeURL.opensInApp(u("mailto:a@b"), domain: d))
+        #expect(SafeURL.opensInApp(u("https://idp.example.org/saml"), domain: d, from: u("https://accounts.google.com/v3/signin")))
+        #expect(!SafeURL.opensInApp(u("https://idp.example.org/saml"), domain: d, from: u(slide)))
+    }
+
     @Test func stableCampusURLDropsSessionKeys() {
         let u = URL(string: "https://portal.shonan-it.ac.jp/campusweb/campussquare.do?_flowExecutionKey=_c1_k2&_flowId=RSW0001000-flow&x=1#top")!
         #expect(SafeURL.stableCampusURL(u) == "https://portal.shonan-it.ac.jp/campusweb/campussquare.do?_flowId=RSW0001000-flow")

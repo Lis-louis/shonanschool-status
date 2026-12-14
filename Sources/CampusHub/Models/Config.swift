@@ -182,6 +182,30 @@ enum SafeURL {
         return host == d || host.hasSuffix("." + d)
     }
 
+    /// アプリ内ブラウザで開く Google のサイト（スライド・ドキュメント・ドライブとそのログイン。Windows 版の GOOGLE_HOSTS と同じ）
+    static let googleHosts = [
+        "docs.google.com", "drive.google.com", "slides.google.com", "sheets.google.com",
+        "accounts.google.com", "accounts.google.co.jp", "accounts.youtube.com",
+    ]
+
+    /// アプリ内ブラウザで開くか（そうでなければ既定のブラウザ）。大学のドメインに加えて、
+    /// Moodle に置かれた Google スライド・ドキュメント・ドライブとそのログイン（2026-12-14 利用者の指示）。
+    /// Google フォームは今まで通り既定のブラウザ。from（今のページ）が Google のログインなら、
+    /// 大学のアカウントのログイン（SSO）へ進めるよう、どの https でもアプリ内で開く。Windows 版 `SafeURL.opensInApp` と同じ。
+    static func opensInApp(_ url: URL?, domain: String, from: URL? = nil) -> Bool {
+        if isTrusted(url, domain: domain) { return true }
+        guard let url, url.scheme?.lowercased() == "https", let host = url.host()?.lowercased() else { return false }
+        if isGoogleForm(url) { return false }
+        if googleHosts.contains(host) || host.hasSuffix(".googleusercontent.com") { return true }
+        return from?.host()?.lowercased() == "accounts.google.com"
+    }
+
+    /// Google フォーム（アプリ内では開かない）
+    static func isGoogleForm(_ url: URL?) -> Bool {
+        guard let url, let host = url.host()?.lowercased() else { return false }
+        return host == "forms.gle" || (host == "docs.google.com" && url.path().hasPrefix("/forms/"))
+    }
+
     /// Campus Square のURLから、セッション固有の値（_flowExecutionKey など）を取り除く
     static func stableCampusURL(_ url: URL) -> String {
         guard var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url.absoluteString }

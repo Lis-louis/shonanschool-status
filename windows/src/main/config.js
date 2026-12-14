@@ -71,6 +71,12 @@ function mergeDefaults(defaults, saved) {
 
 // MARK: - URL の検証
 
+/** アプリ内ブラウザで開く Google のサイト（スライド・ドキュメント・ドライブとそのログイン） */
+const GOOGLE_HOSTS = [
+  'docs.google.com', 'drive.google.com', 'slides.google.com', 'sheets.google.com',
+  'accounts.google.com', 'accounts.google.co.jp', 'accounts.youtube.com',
+];
+
 const SafeURL = {
   /** https で、ホストがあり、ユーザー名・パスワードを含まないURLだけを通す */
   https(s) {
@@ -105,6 +111,29 @@ const SafeURL = {
     if (!d) return false;
     const h = u.hostname.toLowerCase();
     return h === d || h.endsWith('.' + d);
+  },
+  /**
+   * アプリ内ブラウザで開くか（そうでなければ既定のブラウザ）。大学のドメインに加えて、
+   * Moodle に置かれた Google スライド・ドキュメント・ドライブとそのログイン（2026-12-14 利用者の指示）。
+   * Google フォームは今まで通り既定のブラウザ。from（今のページ）が Google のログインなら、
+   * 大学のアカウントのログイン（SSO）へ進めるよう、どの https でもアプリ内で開く。
+   */
+  opensInApp(url, domain, from) {
+    if (SafeURL.isTrusted(url, domain)) return true;
+    let u;
+    try { u = new URL(url); } catch { return false; }
+    if (u.protocol !== 'https:') return false;
+    const h = u.hostname.toLowerCase();
+    if (SafeURL.isGoogleForm(url)) return false;
+    if (GOOGLE_HOSTS.includes(h) || h.endsWith('.googleusercontent.com')) return true;
+    return SafeURL.host(from || '') === 'accounts.google.com';
+  },
+  /** Google フォーム（アプリ内では開かない） */
+  isGoogleForm(url) {
+    let u;
+    try { u = new URL(url); } catch { return false; }
+    const h = u.hostname.toLowerCase();
+    return h === 'forms.gle' || (h === 'docs.google.com' && /^\/forms\//.test(u.pathname));
   },
   /** Campus Square のURLから、セッション固有の値（_flowExecutionKey など）を取り除く */
   stableCampusURL(url) {

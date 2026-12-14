@@ -217,11 +217,11 @@ function registerIPC() {
       const u = String(url ?? '');
       if (SafeURL.https(u) || /^mailto:/i.test(u)) shell.openExternal(u);
     },
-    /** アプリ内ブラウザで開く（大学のドメインだけ） */
+    /** アプリ内ブラウザで開く（大学のドメインと Google のスライドなど。SafeURL.opensInApp） */
     openInApp: (service, url) => {
       const b = store.browsers[service === 'campus' ? 'campus' : 'moodle'];
       const u = SafeURL.https(url);
-      if (b && u && SafeURL.isTrusted(u, store.config.trustedDomain)) b.load(u);
+      if (b && u && SafeURL.opensInApp(u, store.config.trustedDomain)) b.load(u);
       else if (u) shell.openExternal(u);
     },
     browserPlace: (service, bounds) => {
