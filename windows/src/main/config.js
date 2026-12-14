@@ -1,7 +1,7 @@
 'use strict';
 // 大学ごとの初期設定値（湘南工科大学）。Mac版 Sources/CampusHub/Config/DefaultConfig.swift と同じ値。
 // - URL はすべて「設定」画面から上書きできます（settings.json に保存）。
-// - 「推定」と書いた Campus Square のページは、他大学の Campus Square で一般的な画面IDからの推定です。
+// - Campus Square のページは、学生のメニューと実際に開いたページで確かめた値です（2026-12-14）。
 // - ここには公開情報だけを書きます。ID・パスワードは書かないでください（設定画面から入力 → 暗号化して保存）。
 
 const DEFAULT_QUERY = 'newer_than:30d -category:promotions -category:social';
@@ -18,14 +18,26 @@ const DEFAULT_CONFIG = Object.freeze({
     portal: 'https://portal.shonan-it.ac.jp/campusweb/portal.do?page=main',
     timetable: 'https://portal.shonan-it.ac.jp/campusweb/campussquare.do?_flowId=RSW0001000-flow', // 履修登録・登録状況照会
     cancellations: 'https://portal.shonan-it.ac.jp/campusweb/campussquare.do?_flowId=KHW0001100-flow', // 休講補講参照（2026-11-24 確認）
-    grades: 'https://portal.shonan-it.ac.jp/campusweb/campussquare.do?_flowId=SIW0001300-flow', // 推定: 成績照会
-    syllabus: 'https://portal.shonan-it.ac.jp/campusweb/campussquare.do?_flowId=SYW0001000-flow', // 推定: シラバス
+    grades: 'https://portal.shonan-it.ac.jp/campusweb/campussquare.do?_flowId=SIW0001200-flow', // 履修成績照会（ポータルのメニューで確認）
+    syllabus: 'https://syllabus.shonan-it.ac.jp/', // 大学のシラバス検索（ログイン不要）
     attendance: 'https://syusseki.shonan-it.ac.jp/campusaa/', // ログインページ上のリンクより
   },
   campusLogin: { username: '#userNameInput', password: '#passwordInput', submit: '#login-form button[type=submit]', error: null },
   // 大学メール：MX が Google を指している（2026-11-23 DNSで確認）。0.10.0 で、AI（lisorizon-winX）を使う人向けに戻した
   mail: { webURL: 'https://mail.google.com/', address: '', googleClientID: '', searchQuery: DEFAULT_QUERY },
 });
+
+/** 0.13.1 までの初期値（推定）。「成績」は「単位修得状況照会」のページ、「シラバス」は学生だと「実行権限エラー」だった */
+const OLD_URLS = Object.freeze({
+  grades: 'https://portal.shonan-it.ac.jp/campusweb/campussquare.do?_flowId=SIW0001300-flow',
+  syllabus: 'https://portal.shonan-it.ac.jp/campusweb/campussquare.do?_flowId=SYW0001000-flow',
+});
+/** 以前の初期値のままなら、確かめたページに直す（自分で決めたページは変えない） */
+function fixOldURLs(cs) {
+  const out = { ...cs };
+  for (const [k, old] of Object.entries(OLD_URLS)) if (out[k] === old) out[k] = DEFAULT_CONFIG.campusSquare[k];
+  return out;
+}
 
 const DEFAULT_PREFS = Object.freeze({
   showTodayClasses: true,
@@ -166,9 +178,9 @@ const Urls = {
     const u = s === 'moodle' ? Urls.moodleLogin(c) : SafeURL.https(c.campusSquare.login);
     return u ? SafeURL.host(u) : null;
   },
-  startURL: (c, s) => (s === 'moodle' ? Urls.moodleDashboard(c) : SafeURL.https(c.campusSquare.portal)),
+  startURL: (c, s) => (s === 'moodle' ? Urls.moodleCourses(c) : SafeURL.https(c.campusSquare.portal)),
 };
 
 const serviceLabel = s => (s === 'moodle' ? 'Moodle' : 'Campus Square');
 
-module.exports = { DEFAULT_CONFIG, DEFAULT_PREFS, DEFAULT_QUERY, mergeDefaults, SafeURL, Urls, serviceLabel };
+module.exports = { OLD_URLS, fixOldURLs, DEFAULT_CONFIG, DEFAULT_PREFS, DEFAULT_QUERY, mergeDefaults, SafeURL, Urls, serviceLabel };

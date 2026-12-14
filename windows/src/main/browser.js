@@ -10,6 +10,7 @@ const Scripts = require('./scripts');
 const { appSession, runAutoLogin, ISOLATED_WORLD } = require('./web');
 const { wrap } = require('./wrap');
 const { upperCreds } = require('./attendance');
+const { ReturnTarget } = require('./return-target');
 
 const EXTERNAL_SCHEMES = ['http:', 'https:', 'mailto:'];
 
@@ -59,8 +60,11 @@ class BrowserController {
     wc.on('did-finish-load', () => {
       sync();
       this.applyTheme();
-      this.tryAutoLogin();
-      this.afterAttendance();
+      this.resumeTarget().then(resumed => {
+        if (resumed) return;
+        this.tryAutoLogin();
+        this.afterAttendance();
+      });
     });
     wc.on('did-fail-load', (_e, code, desc, _url, isMain) => {
       sync();
@@ -76,7 +80,11 @@ class BrowserController {
       if (['about:', 'blob:', 'data:', 'javascript:'].includes(u.protocol)) return;
       if (isMain && !inApp(url)) {
         e.preventDefault();
-        if (EXTERNAL_SCHEMES.includes(u.protocol)) this.openOutside(url);
+        if (EXTERNAL_SCHEMES.includes(u.protocol)) {
+          this.openOutside(url);
+          // 最初に開いたページが外のサイトへ移ったときは、真っ白のままにせずトップを出す
+          if (!this.lastURL) setImmediate(() => this.load(Urls.startURL(this.store.config, this.service)));
+        }
       }
     };
     wc.on('will-navigate', e => guard(e, e.url, e.isMainFrame));
@@ -173,6 +181,8 @@ class BrowserController {
   load(url) {
     if (!url) return;
     this.hasLoaded = true;
+    // 出席のサイトは afterAttendance が続きを行うので、開き直さない
+    this.target = SafeURL.host(url) === Urls.loginHost(this.store.config, this.service) ? new ReturnTarget(url) : null;
     this.wc?.loadURL(url).catch(() => {});
   }
 
@@ -250,6 +260,28 @@ class BrowserController {
     this.setMessage(r === 'submitted' ? 'ログイン情報を入力しました。'
       : r === 'error' ? 'ログインページにエラーが表示されています。ID・パスワードを確認してください。'
         : 'このページにログイン欄が見つかりません。');
+  }
+
+  /** ログインを挟んでポータルのトップなどに出たときは、押したページを開き直す。開き直したら true */
+  async resumeTarget() {
+    const wc = this.wc, target = this.target;
+    if (!wc || !target) return false;
+    const page = wc.getURL(), title = wc.getTitle();
+    const ctx = this.loginContext();
+    const isLogin = !!ctx && await runAutoLogin(wc, ctx.spec, null, { submit: false, checkOnly: true }) === 'login';
+    if (this.target !== target || wc.isDestroyed()) return false; // 待つあいだに別のページを開いた
+    const url = target.step({ url: page, title, isLogin });
+    // 押したページと違うものが開いたときに診断ログで分かるよう、キャンパススクエアのページの題だけを残す
+    if (this.service === 'campus' && !isLogin && !url && target.isAt(page)) {
+      const u = new URL(target.url); // 開いたあとの URL には番号が残らないので、押したほうの番号を書く
+      this.store.diag?.('Campus Square', `開いたページ: ${u.searchParams.get('_flowId') ?? u.pathname}「${title.slice(0, 40)}」`, !title.includes('エラー'));
+      if (!title.includes('認証エラー')) this.target = null;
+    }
+    if (!url) return false;
+    this.setMessage('ログインしたので、選んだページを開きます…');
+    this.store.diag?.(this.service === 'moodle' ? 'Moodle' : 'Campus Square', `ログインのあと、選んだページを開き直しました: ${new URL(url).pathname}`, true);
+    wc.loadURL(url).catch(() => {});
+    return true;
   }
 
   async tryAutoLogin() {

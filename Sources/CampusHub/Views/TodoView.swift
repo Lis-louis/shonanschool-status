@@ -105,6 +105,6 @@ struct TodoRow: View {
 
     private func open() {
         if item.source == .mail { if let u = item.url { NSWorkspace.shared.open(u) } }
-        else { store.openInApp(item.url, service: .moodle) }
+        else { store.openInApp(item.url ?? store.config.moodleUpcoming, service: .moodle) }
     }
 }

@@ -109,6 +109,7 @@ final class AppStore {
     private static let mailRemovedKey = "mailDataRemoved.v1"
     private static let hiddenCoursesKey = "hiddenCourseIDs.v1"
     private static let aiRejectedKey = "aiSubmitRejected.v1"
+    private static let urlsFixedKey = "campusURLsFixed.v1"
     @ObservationIgnored let defaults: UserDefaults
     /// 外のアプリ向けの API（LocalAPI.swift）
     @ObservationIgnored let apiServer = LocalAPIServer()
@@ -117,7 +118,16 @@ final class AppStore {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        let cfg = Self.load(UniversityConfig.self, key: Self.configKey, defaults: defaults) ?? DefaultConfig.university
+        var cfg = Self.load(UniversityConfig.self, key: Self.configKey, defaults: defaults) ?? DefaultConfig.university
+        // 「成績」「シラバス」の以前の初期値を一度だけ直す（そのあとで自分で選び直したページは変えない）
+        if !defaults.bool(forKey: Self.urlsFixedKey) {
+            let fixed = DefaultConfig.fixOldURLs(cfg.campusSquare)
+            if fixed != cfg.campusSquare {
+                cfg.campusSquare = fixed
+                if let data = try? JSONEncoder().encode(cfg) { defaults.set(data, forKey: Self.configKey) }
+            }
+            defaults.set(true, forKey: Self.urlsFixedKey)
+        }
         var pr = Self.load(AppPreferences.self, key: Self.prefsKey, defaults: defaults) ?? AppPreferences()
         // 使い方の案内を入れる前から使っている人（設定はあるが、案内の記録が無い）は、全体の案内ではなく新しい機能の紹介を出す
         if let data = defaults.data(forKey: Self.prefsKey),
@@ -151,7 +161,15 @@ final class AppStore {
 
     /// アプリ内ブラウザで開く
     func openInApp(_ url: URL?, service: PortalService) {
-        guard let url else { return }
+        guard let url else { toast = "このページの URL が正しくありません。設定を確認してください。"; return }
+        // アプリ内で開けないもの（Google フォームなど）は既定のブラウザへ。関係のないページが出ている「ブラウザ」には切り替えない
+        guard SafeURL.opensInApp(url, domain: config.trustedDomain) else {
+            let host = url.host() ?? url.absoluteString
+            let ok = NSWorkspace.shared.open(url)
+            toast = ok ? "\(host) は既定のブラウザで開きました。" : "\(host) を既定のブラウザで開けませんでした。"
+            diag(service.label, (ok ? "既定のブラウザで開く: " : "既定のブラウザで開けませんでした: ") + host, ok: ok)
+            return
+        }
         if service == .moodle { selection = .moodle; moodleMode = .browser }
         else { selection = .campusSquare; campusMode = .browser }
         browser(for: service).load(url)

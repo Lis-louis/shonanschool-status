@@ -17,6 +17,8 @@ final class BrowserController: NSObject, WKNavigationDelegate, WKUIDelegate, WKD
     @ObservationIgnored private var downloadNames: [ObjectIdentifier: URL] = [:]
     /// window.open を同じ画面で開く前のページ（ページの「閉じる」ボタンで戻る先）
     @ObservationIgnored private var returnURL: URL?
+    /// アプリから開いたページ（ログインを挟んだら、そのあとで開き直す）
+    @ObservationIgnored private var target: ReturnTarget?
     /// Google のログインの案内を出したか（起動につき一度）
     @ObservationIgnored private var googleHinted = false
 
@@ -42,6 +44,8 @@ final class BrowserController: NSObject, WKNavigationDelegate, WKUIDelegate, WKD
 
     func load(_ url: URL) {
         hasLoaded = true
+        // 出席のサイトは afterAttendance が続きを行うので、開き直さない
+        target = url.host()?.lowercased() == store?.config.loginHost(for: service) ? ReturnTarget(url: url) : nil
         webView.load(URLRequest(url: url))
     }
 
@@ -86,6 +90,27 @@ final class BrowserController: NSObject, WKNavigationDelegate, WKUIDelegate, WKD
         if r == "error" { message = "ログインに失敗したようです。ID・パスワードを確認してください。" }
     }
 
+    /// ログインを挟んでポータルのトップなどに出たときは、押したページを開き直す。開き直したら true
+    private func resumeTarget() async -> Bool {
+        guard let store, target != nil else { return false }
+        let page = webView.url, title = webView.title ?? ""
+        var isLogin = false
+        if let (spec, _) = loginContext(store) {
+            isLogin = await AutoLogin.run(in: webView, spec: spec, credentials: nil, submit: false, checkOnly: true) == "login"
+        }
+        let next = target?.step(page: page, title: title, isLogin: isLogin)
+        // 押したページと違うものが開いたときに診断ログで分かるよう、キャンパススクエアのページの題だけを残す
+        if service == .campus, !isLogin, next == nil, let t = target, t.isAt(page) {
+            store.diag(service.label, "開いたページ: \(SafeURL.campusFlow(t.url) ?? t.url.path())「\(title.prefix(40))」", ok: !title.contains("エラー"))
+            if !title.contains("認証エラー") { target = nil }
+        }
+        guard let url = next else { return false }
+        message = "ログインしたので、選んだページを開きます…"
+        store.diag(service.label, "ログインのあと、選んだページを開き直しました: \(url.path())")
+        webView.load(URLRequest(url: url))
+        return true
+    }
+
     private func sync() {
         canGoBack = webView.canGoBack
         canGoForward = webView.canGoForward
@@ -124,6 +149,7 @@ final class BrowserController: NSObject, WKNavigationDelegate, WKUIDelegate, WKD
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         sync()
         Task {
+            if await resumeTarget() { return }
             await tryAutoLogin()
             await afterAttendance()
         }
@@ -176,7 +202,13 @@ final class BrowserController: NSObject, WKNavigationDelegate, WKUIDelegate, WKD
         let inApp = SafeURL.opensInApp(url, domain: store?.config.trustedDomain ?? "", from: webView.url)
         if isMain && !inApp {
             // 大学・Google のスライドなど以外のサイト・メールリンク等は既定のアプリで開く
-            if ["http", "https", "mailto"].contains(scheme) { openOutside(url) }
+            if ["http", "https", "mailto"].contains(scheme) {
+                openOutside(url)
+                // 最初に開いたページが外のサイトへ移ったときは、真っ白のままにせずトップを出す
+                if webView.backForwardList.currentItem == nil, let store, let start = store.config.startURL(for: service) {
+                    Task { self.load(start) }
+                }
+            }
             return .cancel
         }
         return .allow

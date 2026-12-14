@@ -299,7 +299,7 @@ scripts/                  build scripts for the Mac .app and Windows .exe
 | University mail (Gmail) connection | Back in 0.10.0 for people using the local AI (AI sorting, form answer check, today's tasks) |
 | Distributing the Mac installer (.pkg) | Yes (no Apple signature; resumed in 0.6.1) |
 
-### Unconfirmed and estimated values
+### Confirmed values
 
 | Item | Value | Status |
 |---|---|---|
@@ -307,14 +307,14 @@ scripts/                  build scripts for the Mac .app and Windows .exe
 | Campus Square | `https://portal.shonan-it.ac.jp/campusweb/` | Confirmed (sign-in form too) |
 | Timetable | `campussquare.do?_flowId=RSW0001000-flow` | Confirmed (portal menu "履修登録・登録状況照会") |
 | Cancellations / make-up classes | `_flowId=KHW0001100-flow` | Confirmed (page "休講補講参照"; read in list format for the next 5 weeks) |
-| Grades / syllabus | `SIW0001300-flow` / `SYW0001000-flow` | **Estimated** |
+| Grades | `SIW0001200-flow` | Confirmed (portal menu) |
+| Syllabus | `https://syllabus.shonan-it.ac.jp/` | Confirmed (the university's public syllabus search) |
 | Attendance | `https://syusseki.shonan-it.ac.jp/campusaa/` | From a link on the sign-in page |
 
-If an estimated page is wrong: open the correct page in Campus Square's **Browser**, then use **…** at the top right → "このページを『時間割』に設定" (set this page as the timetable).
+If a link opens the wrong page: open the correct page in Campus Square's **Browser**, then use **…** at the top right → "このページを『時間割』に設定" (set this page as the timetable).
 
 ### Known limitations
 
-- The URLs for grades and the syllabus are estimated, so they may not match the university's pages (fix them as described above).
 - On Windows, deadline notifications appear in the notification center only while the app is running.
 - If the university changes its sites, reading may stop working (check **Settings → Connection diagnostics**).
 - The app is shown in Japanese only.

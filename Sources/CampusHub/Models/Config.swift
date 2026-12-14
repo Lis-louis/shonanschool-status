@@ -206,6 +206,11 @@ enum SafeURL {
         return host == "forms.gle" || (host == "docs.google.com" && url.path().hasPrefix("/forms/"))
     }
 
+    /// Campus Square のページの番号（_flowId）
+    static func campusFlow(_ url: URL?) -> String? {
+        url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?.queryItems?.first { $0.name == "_flowId" }?.value
+    }
+
     /// Campus Square のURLから、セッション固有の値（_flowExecutionKey など）を取り除く
     static func stableCampusURL(_ url: URL) -> String {
         guard var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url.absoluteString }
@@ -234,6 +239,6 @@ extension UniversityConfig {
         (service == .moodle ? moodleLoginURL : SafeURL.https(campusSquare.login))?.host()?.lowercased()
     }
     func startURL(for service: PortalService) -> URL? {
-        service == .moodle ? moodleDashboard : SafeURL.https(campusSquare.portal)
+        service == .moodle ? moodleCourses : SafeURL.https(campusSquare.portal)
     }
 }

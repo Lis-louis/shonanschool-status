@@ -5,7 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { app, Notification } = require('electron');
-const { DEFAULT_CONFIG, DEFAULT_PREFS, mergeDefaults, SafeURL, Urls, serviceLabel } = require('./config');
+const { fixOldURLs, DEFAULT_CONFIG, DEFAULT_PREFS, mergeDefaults, SafeURL, Urls, serviceLabel } = require('./config');
 const { CredentialStore, deleteLegacyGoogleSecrets, Secrets } = require('./secrets');
 const { HeadlessSession, WebError, clearAllSessions, sleep } = require('./web');
 const Parsers = require('./parsers');
@@ -52,6 +52,9 @@ class AppStore {
     let saved = {};
     try { saved = JSON.parse(fs.readFileSync(this.file, 'utf8')) || {}; } catch {}
     this.config = mergeDefaults(DEFAULT_CONFIG, saved.config);
+    // 「成績」「シラバス」の以前の初期値を一度だけ直す（そのあとで自分で選び直したページは変えない）
+    this.urlsFixed = true;
+    if (saved.urlsFixed !== true) this.config.campusSquare = fixOldURLs(this.config.campusSquare);
     this.prefs = mergeDefaults(DEFAULT_PREFS, saved.prefs);
     // 使い方の案内を入れる前から使っている人（設定はあるが、案内の記録が無い）は、全体の案内ではなく新しい機能の紹介を出す
     if (saved.prefs && typeof saved.prefs === 'object' && !('tourSeenVersion' in saved.prefs)) this.prefs.tourSeenVersion = '0.11.0';
@@ -159,7 +162,7 @@ class AppStore {
   save() {
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      fs.writeFileSync(this.file + '.tmp', JSON.stringify({ config: this.config, prefs: this.prefs, doneIDs: [...this.doneIDs], hiddenCourses: [...this.hiddenCourses], aiSubmitRejected: [...this.aiSubmitRejected], mailDataRemoved: this.mailDataRemoved, aiDefaultApplied: this.aiDefaultApplied, apiTokens: this.apiTokenList }, null, 2));
+      fs.writeFileSync(this.file + '.tmp', JSON.stringify({ config: this.config, prefs: this.prefs, doneIDs: [...this.doneIDs], hiddenCourses: [...this.hiddenCourses], aiSubmitRejected: [...this.aiSubmitRejected], mailDataRemoved: this.mailDataRemoved, urlsFixed: this.urlsFixed, aiDefaultApplied: this.aiDefaultApplied, apiTokens: this.apiTokenList }, null, 2));
       fs.renameSync(this.file + '.tmp', this.file);
     } catch (e) {
       this.diag('全体', `設定を保存できませんでした: ${e.message}`, false);

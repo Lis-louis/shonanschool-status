@@ -221,8 +221,14 @@ function registerIPC() {
     openInApp: (service, url) => {
       const b = store.browsers[service === 'campus' ? 'campus' : 'moodle'];
       const u = SafeURL.https(url);
-      if (b && u && SafeURL.opensInApp(u, store.config.trustedDomain)) b.load(u);
-      else if (u) shell.openExternal(u);
+      if (b && u && SafeURL.opensInApp(u, store.config.trustedDomain)) { b.load(u); return true; }
+      if (u) {
+        const host = SafeURL.host(u), label = service === 'campus' ? 'Campus Square' : 'Moodle';
+        shell.openExternal(u).then(
+          () => { store.setToast(`${host} は既定のブラウザで開きました。`); store.diag(label, `既定のブラウザで開く: ${host}`, true); },
+          () => { store.setToast(`${host} を既定のブラウザで開けませんでした。`); store.diag(label, `既定のブラウザで開けませんでした: ${host}`, false); });
+      } else store.setToast('このページの URL が正しくありません。設定を確認してください。');
+      return false;
     },
     browserPlace: (service, bounds) => {
       browserPlacement = service && bounds ? { service, bounds } : null;

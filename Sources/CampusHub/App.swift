@@ -94,7 +94,8 @@ struct RootView: View {
             }
             store.updater.start()
             store.tour.autoStart()
-            await store.refresh()
+            // 画面の .task から切り離す（読み込み中にウィンドウを閉じると取り消され、時間割・休講が「失敗」になっていた）
+            await Task { await store.refresh() }.value
         }
     }
 

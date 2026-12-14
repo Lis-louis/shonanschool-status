@@ -658,9 +658,9 @@ function settingsView() {
     title: '大学・URL', ic: 'building',
     body: field('大学名', 'universityName', { isURL: false }) + field('大学のドメイン（自動入力・アプリ内表示を許可）', 'trustedDomain', { isURL: false })
       + field('Moodle', 'moodleBaseURL') + field('Campus Square ログイン', 'campusSquare.login') + field('Campus Square ポータル', 'campusSquare.portal')
-      + field('時間割', 'campusSquare.timetable') + field('休講・補講', 'campusSquare.cancellations') + field('成績（推定）', 'campusSquare.grades')
-      + field('シラバス（推定）', 'campusSquare.syllabus') + field('出席管理', 'campusSquare.attendance')
-      + '<div class="small">「推定」のページが違う場合は、Campus Squareの「ブラウザ」で正しいページを開き、右上の「…」から設定できます。</div>'
+      + field('時間割', 'campusSquare.timetable') + field('休講・補講', 'campusSquare.cancellations') + field('成績', 'campusSquare.grades')
+      + field('シラバス', 'campusSquare.syllabus') + field('出席管理', 'campusSquare.attendance')
+      + '<div class="small">開くページが違う場合は、Campus Squareの「ブラウザ」で正しいページを開き、右上の「…」から設定できます。</div>'
       + `<div class="row">${btn('URLを初期値に戻す', 'resetConfig')}</div>`,
   });
   const sel = (key, opts) => `<select class="input" data-pref-num="${key}">${opts.map(([v, l]) => `<option value="${v}" ${pr[key] === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
@@ -918,9 +918,10 @@ function navigate(s, mode) {
   render();
 }
 
-function openInApp(service, url) {
+async function openInApp(service, url) {
   if (!url) return;
-  hub.act('openInApp', service, url);
+  // アプリ内で開けないもの（Google フォームなど）は既定のブラウザへ。関係のないページが出ている「ブラウザ」には切り替えない
+  if (await hub.act('openInApp', service, url) === false) return;
   navigate(service === 'moodle' ? 'moodle' : 'campusSquare', 'browser');
 }
 
@@ -930,7 +931,7 @@ const actions = {
   refresh: () => hub.act('refresh'),
   go: d => navigate(d.s, d.mode),
   mode: d => { if (V.selection === 'moodle') V.moodleMode = d.m; else V.campusMode = d.m; render(); },
-  browserLogin: d => openInApp(d.s, d.s === 'moodle' ? String(S.config.moodleBaseURL).replace(/\/+$/, '') + '/my/' : S.config.campusSquare.portal),
+  browserLogin: d => openInApp(d.s, d.s === 'moodle' ? String(S.config.moodleBaseURL).replace(/\/+$/, '') + '/my/courses.php' : S.config.campusSquare.portal),
   openMoodle: d => {
     const base = String(S.config.moodleBaseURL).replace(/\/+$/, '');
     openInApp('moodle', d.url || base + (d.fallback === 'notifications' ? '/message/output/popup/notifications.php' : '/calendar/view.php?view=upcoming'));
