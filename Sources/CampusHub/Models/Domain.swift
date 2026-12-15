@@ -29,6 +29,10 @@ struct Deadline: Identifiable, Hashable, Sendable {
     /// AI が提出済みと判断したときの根拠（ページの文）と、その前の判定（取り消したら戻す）
     var aiEvidence: String? = nil
     var aiPrev: SubmissionStatus? = nil
+    /// コースのページのフォーム：その回の授業日（セクションの日付）。控えメールとの照合に使う
+    var opens: Date? = nil
+    /// 控えメールの届いた日時（formReceipt のとき）
+    var submittedAt: Date? = nil
 
     enum Urgency { case overdue, urgent, soon, normal }
 
@@ -96,6 +100,10 @@ struct MoodleForm: Identifiable, Hashable, Sendable {
     /// 今の回のもの（ホームの「やること」に出す）。前の回のものは Moodle 画面に折りたたむ
     var recent: Bool
     var section: String?
+    /// その回の授業日（セクションの日付）
+    var opens: Date? = nil
+    /// 控えメールの届いた日時（formReceipt のとき）
+    var submittedAt: Date? = nil
 }
 
 struct MoodleNotice: Identifiable, Hashable, Sendable {

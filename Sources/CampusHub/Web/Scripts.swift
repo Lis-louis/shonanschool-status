@@ -685,9 +685,10 @@ enum MoodleParser {
     /// moodleCourseForms の結果を、締切のあるフォーム（deadlines）と、締切の書かれていないフォーム（forms）に分ける。
     /// - 締切：活動の日付欄 → 名前の「締切：12月2日」→ 説明文の「〜まで」のすぐ近くの日付。
     ///   「次回授業前日」「次回授業開始前まで」はセクションの日の6日後 23:59、「15:30まで」のような時刻だけはセクションの日のその時刻。
-    ///   過ぎたもの・表示期間より先のものは出さない
+    ///   過ぎたものは overdueDays 日間「期限切れ・提出は未確認」として残す（消すと、済んだように見えるため）。表示期間より先のものは出さない
     /// - 締切なし：1か月以上前の回は出さない。今のセクション（Moodle の強調表示）か、セクションの日が今日を含む前6日〜7日後か、
     ///   セクションに日付がないコースでは一番新しいセクションのものを recent にする
+    static let overdueDays = 14
     static func parseCourseForms(_ json: String, config: UniversityConfig, courses: [Course], known: Set<String>,
                                  now: Date = .now, windowDays: Int = 30, calendar: Calendar = .current) -> CourseForms {
         guard let data = json.data(using: .utf8), let b = try? JSONDecoder().decode(FormsBundle.self, from: data) else { return CourseForms() }
@@ -728,17 +729,19 @@ enum MoodleParser {
                 }
             }
             let status: SubmissionStatus = f.done == true ? .submitted : .form
+            // 授業中に出した控えも入るよう、授業日の 0 時から
+            let opens = sdate.map { calendar.startOfDay(for: $0) }
             if let due {
-                if due < now || due > now.addingTimeInterval(Double(windowDays) * day) { out.skipped += 1; continue }
+                if due < now.addingTimeInterval(-Double(overdueDays) * day) || due > now.addingTimeInterval(Double(windowDays) * day) { out.skipped += 1; continue }
                 out.deadlines.append(Deadline(id: "f-\(f.cm)", title: title, course: course?.fullName, due: due,
-                                              url: url ?? course?.url, needsAction: true, module: f.mod, status: status, formURL: formURL))
+                                              url: url ?? course?.url, needsAction: true, module: f.mod, status: status, formURL: formURL, opens: opens))
             } else if let sdate, sdate < now.addingTimeInterval(-30 * day) {
                 // 1か月以上前の回のフォーム（前学期など）は、もう受け付けていないとみなす
                 out.skipped += 1
             } else {
                 undated.append((f, MoodleForm(id: "f-\(f.cm)", title: title, course: course?.fullName, url: url ?? course?.url,
                                               formURL: formURL, module: f.mod, status: status, recent: false,
-                                              section: (f.section ?? "").plainText.nilIfEmpty), sdate))
+                                              section: (f.section ?? "").plainText.nilIfEmpty, opens: opens), sdate))
             }
         }
         // セクション名に日付のないコースは、フォームのある一番新しい（下の）セクションを今の回とみなす
