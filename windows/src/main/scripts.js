@@ -314,7 +314,8 @@ return JSON.stringify(out);
  *  URL・ページの活動は、そのページも開いてリンク先を確かめる（URL は forceview=1 でフォームへ飛ばずにページを開く） */
 const moodleCourseForms = String.raw`
 const FORM = /https?:\/\/(docs\.google\.com\/forms\/[^"'\s<>]+|forms\.gle\/[^"'\s<>]+|forms\.office\.com\/[^"'\s<>]+|forms\.microsoft\.com\/[^"'\s<>]+)/;
-const HINT = /フォーム|アンケート|課題|提出|出席|レポート|回答|小テスト|form/i;
+const VIDEO = /^(?!.*(フォーム|アンケート|課題|提出|出席|レポート|回答|小テスト)).*(動画|録画|ビデオ|video|movie)/i;
+    const HINT = /フォーム|アンケート|課題|提出|出席|レポート|回答|小テスト|form/i;
 const root = ((window.M && M.cfg && M.cfg.wwwroot) || location.origin).replace(/\/+$/, "");
 const clean = s => (s || "").replace(/\s+/g, " ").trim();
 const load = async u => {
@@ -394,10 +395,11 @@ for (let i = 0; i < ids.length; i += 4) {
 // 今のセクション → フォームらしい名前 → 新しい（下の）セクションの順に開く
 // 前回までに確かめた URL の活動（cm → フォームの URL か ""）は開き直さない
 found.forEach(f => { if (!f.form && f.url && !f.current && known && Object.prototype.hasOwnProperty.call(known, f.cm)) { f.form = known[f.cm] || null; f.cached = true; } });
-const todo = found.filter(f => !f.form && f.url && !f.cached)
+// 動画のページは開かない（開くと、見ていないのに Moodle の記録に「見た」と残るため）
+    const todo = found.filter(f => !f.form && f.url && !f.cached && !VIDEO.test(f.name))
   .map(f => ({ f, k: (f.current ? 4 : 0) + (HINT.test(f.name) ? 2 : 0) }))
   .sort((a, b) => b.k - a.k || b.f.position - a.f.position).map(x => x.f).slice(0, 500);
-stats.skippedPages = Math.max(0, found.filter(f => !f.form && f.url && !f.cached).length - todo.length);
+stats.skippedPages = Math.max(0, found.filter(f => !f.form && f.url && !f.cached && !VIDEO.test(f.name)).length - todo.length);
 stats.cached = found.filter(f => f.cached).length;
 for (let i = 0; i < todo.length; i += 4) {
   await Promise.all(todo.slice(i, i + 4).map(async f => {
