@@ -46,6 +46,7 @@ enum TourPlan {
         "todayPlan": Step(target: "today", section: .home, ai: true, title: "今日の優先タスク", text: "AI を使っている人のホームに、今日やるとよい課題を急ぐ順に 5 件まで、順位と優先度（最優先・高・中・低）つきで出します。順番はアプリが締切から決めています。"),
         "aiCheck": Step(ai: true, title: "提出の確認に AI も", text: "提出したのに「未提出」と出ることがあったので、AI にも課題のページを読んで確かめてもらうようにしました。AI が提出済みと判断したものは「提出済み（AI が確認）」になり、まちがっていたら Moodle の「提出済み・回答済み」から戻せます。"),
         "memory": Step(ai: true, title: "AI のメモリを控えめに", text: "AI のモデルは使うときだけ読み込み、使い終わったら降ろすようにしました。ほかのアプリと一緒に使っても重くならないよう、モデルが使うメモリはパソコンの半分までにしています。"),
+        "math": Step(ai: true, title: "数学の問題も正確に", text: "AI に聞くで、微分・積分・極限・方程式・行列の計算をアプリが正確に行うようにしました。答えは分数や √ で書けるときはその形でも出します。「解き方」では、使う公式や途中の式を省かずに説明します。"),
         "draft": Step(title: "下書きのままの課題", text: "ファイルを上げただけで「課題を提出する」を押していない課題は、「下書きのまま（未提出）」と出すようにしました。"),
         "newsDone": Step(title: "紹介は以上です", text: "新しい版が出るたびに、増えた機能をここで紹介します（「設定」でオフにもできます）。"),
     ]
@@ -57,6 +58,7 @@ enum TourPlan {
     static let whatsNew: [Release] = [
         .init(version: "0.12.0", steps: ["attendance", "guide"]),
         .init(version: "0.13.0", steps: ["draft", "todayPlan", "aiCheck", "memory"]),
+        .init(version: "0.14.0", steps: ["math"]),
     ]
 
     /// 今まで使っていた人（設定はあるが、案内の版の記録が無い）は、案内を入れる前の版を見たことにする
