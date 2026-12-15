@@ -9,23 +9,30 @@ import AppKit
 // 起動の演出（2026-12-02 Louis：「最初の lis の表示を、スタート画面のようにして。毎回ようこそをタップしないといけないのはやめて、
 // その画面を出して、そのまま入る。モーションも凝って」）。iPad と Mac で同じもの。ボタンはなく、終わるとそのまま鈴の画面へ。
 // 流れ：夜空がにじむ → 星が灯る → 光の筋が降りる → 光の輪が描かれロゴが澄んで現れ、光の粒が弾ける → 花びらが渦を巻く
-//      → 言葉が 1 文字ずつ灯る → ロゴから光が広がって包み → 光が引いて鈴の画面。触ると飛ばせる。動きは時刻だけから決まる。
+//      → 言葉が 1 文字ずつ灯る → ロゴが少し大きくなりながらぼやけて、画面ごと少しずつ溶ける。触ると飛ばせる。動きは時刻だけから決まる。
+// 消え方は lisorizon-MLX の Splash と同じ（2026-12-15 Louis：「lisorizon-MLX みたいにパァっと消えるように」。前は白い光で包んで 0.5 秒で入れ替えていた）。
 
 /// 演出の時刻（秒）
 public struct IntroTimeline: Equatable, Sendable {
     public var sky: Double, stars: Double, beam: Double, rings: Double, logo: Double, petals: Double, words: Double, tagline: Double
-    public var bloom: Double, bloomLength: Double, reveal: Double, revealLength: Double
+    /// 消えはじめる時刻・消えるのにかける長さ・触って飛ばしたときの長さ
+    public var reveal: Double, revealLength: Double, skipLength: Double
+    /// 消えながらロゴが大きくなる割合と、ぼける強さ
+    public var swell: Double, haze: Double
 
-    /// ふつう（約 4.8 秒）
+    /// ふつう（約 5.2 秒）
     public static let standard = IntroTimeline(sky: 0, stars: 0.2, beam: 0.35, rings: 0.85, logo: 1.0, petals: 1.1, words: 2.0, tagline: 3.1,
-                                               bloom: 3.75, bloomLength: 0.55, reveal: 4.3, revealLength: 0.5)
-    /// 「視差効果を減らす」・VoiceOver：短く、光で包まず、ただ入れ替える
+                                               reveal: 4.1, revealLength: 1.1, skipLength: 0.5, swell: 0.06, haze: 8)
+    /// 「視差効果を減らす」・VoiceOver：短く、ロゴは動かさず、ただ薄くする
     public static let reduced = IntroTimeline(sky: 0, stars: 0, beam: 0, rings: 0, logo: 0.1, petals: 99, words: 0.1, tagline: 0.1,
-                                              bloom: 99, bloomLength: 0, reveal: 1.1, revealLength: 0.45)
+                                              reveal: 1.1, revealLength: 0.4, skipLength: 0.4, swell: 0, haze: 0)
 
     public static func choose(reduceMotion: Bool) -> IntroTimeline { reduceMotion ? .reduced : .standard }
     public var total: Double { reveal + revealLength }
-    public var flashes: Bool { bloomLength > 0 && bloom < reveal }
+    /// どれだけ消えたか（0 → 1）。skippedAt は触って飛ばした時刻
+    public func fade(_ t: Double, skippedAt: Double?) -> Double {
+        skippedAt.map { Self.ramp(t, $0, skipLength) } ?? Self.ramp(t, reveal, revealLength)
+    }
 
     /// start から length 秒かけて 0 → 1（なめらかに）
     public static func ramp(_ t: Double, _ start: Double, _ length: Double) -> Double {
@@ -37,7 +44,7 @@ public struct IntroTimeline: Equatable, Sendable {
 
 public struct IntroView: View {
     public var logo: Image
-    /// 光がいちばん明るくなった（下の鈴の画面を、渡した秒数でふわっと出す）
+    /// 消えはじめた（下の鈴の画面を、渡した秒数でふわっと出す）
     public var onReveal: (Double) -> Void
     /// 終わった（この画面を外す）
     public var onFinish: () -> Void
@@ -61,15 +68,16 @@ public struct IntroView: View {
         TimelineView(.animation(paused: finished)) { context in
             let t = context.date.timeIntervalSince(start)
             let tl = timeline
-            // ふつうは光が引くときに消える。飛ばしたら、その時の画面のまま静かに消える（真っ白に光らせない）
-            let fade = skippedAt.map { IntroTimeline.ramp(t, $0, tl.revealLength) } ?? IntroTimeline.ramp(t, tl.reveal, tl.revealLength)
+            let fade = tl.fade(t, skippedAt: skippedAt)
             GeometryReader { geo in
-                scene(t: t, tl: tl, size: geo.size)
+                scene(t: t, tl: tl, fade: fade, size: geo.size)
             }
             .opacity(1 - fade)
         }
         .ignoresSafeArea()
         .contentShape(Rectangle())
+        // 消えはじめたら、下の画面を押せるようにする
+        .allowsHitTesting(!revealed)
         .onTapGesture { skip() }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("lisorizon。誰かの正解より、自分の正解を。")
@@ -79,7 +87,7 @@ public struct IntroView: View {
     }
 
     @ViewBuilder
-    func scene(t: Double, tl: IntroTimeline, size: CGSize) -> some View {
+    func scene(t: Double, tl: IntroTimeline, fade: Double, size: CGSize) -> some View {
         let side = min(size.width, size.height)
         let center = CGPoint(x: size.width / 2, y: size.height * 0.36)
         let r = { (s: Double, l: Double) in IntroTimeline.ramp(t, s, l) }
@@ -116,12 +124,12 @@ public struct IntroView: View {
                 }
             }
             .blur(radius: 0.6)
-            // ロゴ：ぼかしから澄んで現れ、光が脈打つ
+            // ロゴ：ぼかしから澄んで現れ、光が脈打つ。消えるときは少し大きくなりながらぼやける
             logo.resizable().scaledToFit()
                 .frame(width: min(side * 0.82, size.height * 0.72))   // 横長の lisorizon。文字の大きさは前の lis とほぼ同じ
                 .shadow(color: Self.glow.opacity(0.55 + 0.3 * sin(t * 2.4)), radius: 26)
-                .scaleEffect(0.9 + 0.1 * r(tl.logo, 1.2))
-                .blur(radius: 12 * (1 - r(tl.logo, 1.0)))
+                .scaleEffect((0.9 + 0.1 * r(tl.logo, 1.2)) * (1 + tl.swell * fade))
+                .blur(radius: 12 * (1 - r(tl.logo, 1.0)) + tl.haze * fade)
                 .opacity(r(tl.logo, 0.9))
                 .position(center)
             // 花びらが渦を巻いてロゴのまわりを舞い、やがてふわっと散る
@@ -130,15 +138,6 @@ public struct IntroView: View {
                 .opacity(r(tl.petals + 0.8, 1.2) * 0.9)
             // 言葉が 1 文字ずつ灯る
             words(t: t, tl: tl, side: side).position(x: center.x, y: center.y + min(side * 0.36, size.height * 0.3))
-            // ロゴから光が広がって、画面を包む
-            Circle()
-                .fill(RadialGradient(colors: [.white, .white, Self.pale.opacity(0.9), Self.pale.opacity(0)], center: .center, startRadius: 0,
-                                     endRadius: max(size.width, size.height)))
-                .frame(width: max(size.width, size.height) * 2, height: max(size.width, size.height) * 2)
-                .scaleEffect(0.05 + 1.2 * r(tl.bloom, tl.bloomLength))
-                .opacity(tl.flashes ? r(tl.bloom, tl.bloomLength * 0.3) : 0)
-                .position(center)
-            Color.white.opacity(tl.flashes ? r(tl.bloom + tl.bloomLength * 0.6, tl.bloomLength * 0.4) : 0)
         }
         .frame(width: size.width, height: size.height)
         .environment(\.colorScheme, .dark)
@@ -242,8 +241,8 @@ public struct IntroView: View {
     private func skip() {
         guard skippedAt == nil, !finished else { return }
         skippedAt = Date().timeIntervalSince(start)
-        reveal(timeline.revealLength)
-        Task { await wait(timeline.revealLength); finish() }
+        reveal(timeline.skipLength)
+        Task { await wait(timeline.skipLength); finish() }
     }
 
     static var voiceOverRunning: Bool {

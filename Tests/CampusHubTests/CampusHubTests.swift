@@ -174,10 +174,18 @@ import Testing
     @Test func orderAndLength() {
         let t = IntroTimeline.standard
         #expect(t.stars < t.beam && t.beam < t.rings && t.rings < t.logo && t.logo < t.words && t.words < t.tagline)
-        #expect(t.tagline < t.bloom && t.bloom < t.reveal && t.flashes && t.total <= 5)
+        #expect(t.tagline < t.reveal && t.total <= 5.5)
     }
-    @Test func reducedDoesNotFlash() {
-        #expect(!IntroTimeline.reduced.flashes && IntroTimeline.reduced.total <= 1.8)
+    /// 消え方は lisorizon-MLX と同じ（1.1 秒かけて、ロゴが大きくなりながらぼやける。飛ばしたら 0.5 秒）
+    @Test func fadesLikeLisorizon() {
+        let t = IntroTimeline.standard
+        #expect([t.revealLength, t.skipLength, t.swell, t.haze] == [1.1, 0.5, 0.06, 8])
+        #expect(t.fade(t.reveal, skippedAt: nil) == 0 && t.fade(t.total + 0.01, skippedAt: nil) == 1)
+        #expect(abs(t.fade(t.reveal + t.revealLength / 2, skippedAt: nil) - 0.5) < 1e-9)
+        #expect(t.fade(1, skippedAt: 1) == 0 && t.fade(1.51, skippedAt: 1) == 1)
+    }
+    @Test func reducedStaysStill() {
+        #expect(IntroTimeline.reduced.swell == 0 && IntroTimeline.reduced.haze == 0 && IntroTimeline.reduced.total <= 1.8)
         #expect(IntroTimeline.choose(reduceMotion: true) == .reduced)
     }
     /// Windows 版の intro.js と同じ値

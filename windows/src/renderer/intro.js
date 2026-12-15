@@ -1,13 +1,14 @@
 'use strict';
 // 起動の演出（Mac版 Sources/CampusHub/Intro と同じ時刻・計算。もとは鈴 AI）。
-// 夜空 → 星 → 光の筋 → 光の輪とロゴ → 花びら → 言葉 → 光が包んで、そのままアプリへ。クリックか Esc で飛ばせる。
+// 夜空 → 星 → 光の筋 → 光の輪とロゴ → 花びら → 言葉 → ロゴが少し大きくなりながらぼやけて、画面ごと溶けてアプリへ（消え方は lisorizon-MLX と同じ。2026-12-15）。クリックか Esc で飛ばせる。
 
 const IntroTimeline = {
-  standard: { sky: 0, stars: 0.2, beam: 0.35, rings: 0.85, logo: 1.0, petals: 1.1, words: 2.0, tagline: 3.1, bloom: 3.75, bloomLength: 0.55, reveal: 4.3, revealLength: 0.5 },
-  /** 「アニメーション効果」を切っているとき：短く、光で包まない */
-  reduced: { sky: 0, stars: 0, beam: 0, rings: 0, logo: 0.1, petals: 99, words: 0.1, tagline: 0.1, bloom: 99, bloomLength: 0, reveal: 1.1, revealLength: 0.45 },
+  standard: { sky: 0, stars: 0.2, beam: 0.35, rings: 0.85, logo: 1.0, petals: 1.1, words: 2.0, tagline: 3.1, reveal: 4.1, revealLength: 1.1, skipLength: 0.5, swell: 0.06, haze: 8 },
+  /** 「アニメーション効果」を切っているとき：短く、ロゴは動かさず、ただ薄くする */
+  reduced: { sky: 0, stars: 0, beam: 0, rings: 0, logo: 0.1, petals: 99, words: 0.1, tagline: 0.1, reveal: 1.1, revealLength: 0.4, skipLength: 0.4, swell: 0, haze: 0 },
   total: t => t.reveal + t.revealLength,
-  flashes: t => t.bloomLength > 0 && t.bloom < t.reveal,
+  /** どれだけ消えたか（0 → 1）。skippedAt は飛ばした時刻（飛ばしていなければ null） */
+  fade: (tl, t, skippedAt) => skippedAt == null ? IntroTimeline.ramp(t, tl.reveal, tl.revealLength) : IntroTimeline.ramp(t, skippedAt, tl.skipLength),
   ramp(t, start, length) {
     if (!(length > 0)) return t >= start ? 1 : 0;
     const x = Math.min(1, Math.max(0, (t - start) / length));
@@ -114,7 +115,7 @@ const Intro = (() => {
     c.restore();
   }
 
-  function scene(c, w, h, t, tl, logo, still) {
+  function scene(c, w, h, t, tl, logo, still, fade) {
     const R = (s, l) => IntroTimeline.ramp(t, s, l);
     const side = Math.min(w, h), big = Math.max(w, h), cx = w / 2, cy = h * 0.36;
     const wall = Date.now() / 1000 % 100000;
@@ -169,8 +170,8 @@ const Intro = (() => {
     // ロゴ
     const la = R(tl.logo, 0.9);
     if (la > 0) {
-      const lw = Math.min(side * 0.82, h * 0.72) * (0.9 + 0.1 * R(tl.logo, 1.2)), lh = lw * logo.naturalHeight / logo.naturalWidth;
-      const blur = 12 * (1 - R(tl.logo, 1.0));
+      const lw = Math.min(side * 0.82, h * 0.72) * (0.9 + 0.1 * R(tl.logo, 1.2)) * (1 + tl.swell * fade), lh = lw * logo.naturalHeight / logo.naturalWidth;
+      const blur = 12 * (1 - R(tl.logo, 1.0)) + tl.haze * fade;
       c.save();
       c.globalAlpha = la;
       if (blur > 0.05) c.filter = `blur(${blur}px)`;
@@ -199,15 +200,6 @@ const Intro = (() => {
     }
     petals(c, w, h, wall, R(tl.petals + 0.8, 1.2) * 0.9);
     words(c, t, tl, side, cx, cy + Math.min(side * 0.36, h * 0.3));
-    // 光が包む
-    if (IntroTimeline.flashes(tl) && t >= tl.bloom) {
-      const rad = big * (0.05 + 1.2 * R(tl.bloom, tl.bloomLength));
-      g = c.createRadialGradient(cx, cy, 0, cx, cy, rad);
-      g.addColorStop(0, '#fff'); g.addColorStop(1 / 3, '#fff'); g.addColorStop(2 / 3, PALE(0.9)); g.addColorStop(1, PALE(0));
-      c.globalAlpha = R(tl.bloom, tl.bloomLength * 0.3); c.fillStyle = g; c.fillRect(0, 0, w, h);
-      c.globalAlpha = R(tl.bloom + tl.bloomLength * 0.6, tl.bloomLength * 0.4); c.fillStyle = '#fff'; c.fillRect(0, 0, w, h);
-      c.globalAlpha = 1;
-    }
   }
 
   /** el（#intro）を外して、下の画面を操作できるようにする */
@@ -237,7 +229,7 @@ const Intro = (() => {
       const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
       const tl = still ? IntroTimeline.reduced : IntroTimeline.standard;
       let start = null, skippedAt = null, now = 0;
-      const skip = () => { if (skippedAt == null && start != null) skippedAt = now; };
+      const skip = () => { if (skippedAt == null && start != null && now < tl.reveal) skippedAt = now; };
       const onKey = e => { if (e.key === 'Escape') skip(); };
       el.addEventListener('click', skip);
       window.addEventListener('keydown', onKey);
@@ -246,16 +238,16 @@ const Intro = (() => {
         try {
           start ??= ms;
           now = (ms - start) / 1000;
-          const from = skippedAt ?? tl.reveal;
-          if (now >= from + tl.revealLength) return end();
+          const from = skippedAt ?? tl.reveal, fade = IntroTimeline.fade(tl, now, skippedAt);
+          if (now >= from + (skippedAt == null ? tl.revealLength : tl.skipLength)) return end();
           const dpr = Math.min(2, devicePixelRatio || 1), w = innerWidth, h = innerHeight;
           const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
           if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
           c.setTransform(dpr, 0, 0, dpr, 0, 0);
-          scene(c, w, h, now, tl, logo, still);
+          scene(c, w, h, now, tl, logo, still, fade);
           el.style.background = 'none';
-          el.style.opacity = 1 - IntroTimeline.ramp(now, from, tl.revealLength);
-          // 光が引きはじめた・飛ばしたら、下の画面を操作できるようにする
+          el.style.opacity = 1 - fade;
+          // 消えはじめた・飛ばしたら、下の画面を操作できるようにする
           if (now >= from) { el.style.pointerEvents = 'none'; document.getElementById('app').inert = false; }
           requestAnimationFrame(frame);
         } catch (e) { console.error(e); end(); }

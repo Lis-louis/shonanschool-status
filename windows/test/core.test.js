@@ -204,9 +204,15 @@ test('メールの設定（0.10.0 で戻した）：保存済みの値を読み�
 test('起動の演出：時刻の順番と長さ', () => {
   const { IntroTimeline: I, introUnit } = require('../src/renderer/intro');
   const t = I.standard;
-  assert.ok(t.stars < t.beam && t.beam < t.rings && t.rings < t.logo && t.logo < t.words && t.words < t.tagline && t.tagline < t.bloom && t.bloom < t.reveal);
-  assert.ok(I.flashes(t) && I.total(t) <= 5);
-  assert.ok(!I.flashes(I.reduced) && I.total(I.reduced) <= 1.8);
+  assert.ok(t.stars < t.beam && t.beam < t.rings && t.rings < t.logo && t.logo < t.words && t.words < t.tagline && t.tagline < t.reveal);
+  assert.ok(I.total(t) <= 5.5 && I.total(I.reduced) <= 1.8);
+  // 消え方は lisorizon-MLX と同じ：1.1 秒かけて、ロゴが大きくなりながらぼやける。飛ばしたら 0.5 秒
+  assert.deepEqual([t.revealLength, t.skipLength, t.swell, t.haze], [1.1, 0.5, 0.06, 8]);
+  assert.equal(I.fade(t, t.reveal, null), 0);
+  assert.ok(Math.abs(I.fade(t, t.reveal + t.revealLength / 2, null) - 0.5) < 1e-9);
+  assert.equal(I.fade(t, I.total(t) + 0.01, null), 1);
+  assert.ok(I.fade(t, 1, 1) === 0 && I.fade(t, 1.51, 1) === 1);
+  assert.ok(I.reduced.swell === 0 && I.reduced.haze === 0);
   assert.deepEqual([0, 1, 2].map(i => Math.round(introUnit(i, 11) * 1e6)), [566139, 960594, 950318]);
   assert.equal(mergeDefaults(DEFAULT_PREFS, {}).showIntro, true);
 });
