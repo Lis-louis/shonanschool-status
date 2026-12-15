@@ -22,5 +22,19 @@
   { "id": "code-loop", "kind": "code", "q": "次の Python の出力は何か。\n```\ns = 0\nfor i in range(1, 10, 3):\n    s += i * i\nprint(s)\n```", "num": 66, "tol": 0 },
   { "id": "logic-order", "kind": "logic", "q": "A, B, C, D の 4 人が一列に並ぶ。A は B より前、C は D のすぐ後ろ、B は先頭ではなく、D は最後ではない。A が先頭のとき、並び方を前から書け。", "expect": "A\\W*(?:B\\W*D\\W*C|D\\W*C\\W*B)", "reject": "" },
   { "id": "jp-keigo", "kind": "choice", "q": "目上の人に「資料を見たか」をたずねる言い方として最も適切なものはどれか。\n(a) 資料を拝見されましたか (b) 資料をご覧になりましたか (c) 資料をお見えになりましたか (d) 資料を見られましたか", "expect": "(?:\\(b\\)|（b）|ご覧になりましたか)", "reject": "拝見されましたか|お見えになりましたか" },
-  { "id": "unit-convert", "kind": "calc", "q": "時速 72 km は秒速何 m ですか。", "num": 20, "tol": 0 }
+  { "id": "unit-convert", "kind": "calc", "q": "時速 72 km は秒速何 m ですか。", "num": 20, "tol": 0 },
+  { "id": "calc3-1", "kind": "calculus", "q": "f(x) = (x^3 + 3x + 5)^3 の x = 0 における微分係数を求めてください", "num": 225, "tol": 0.002 },
+  { "id": "calc3-2", "kind": "calculus", "q": "y = √(2x − 1) の x = 1 における微分係数を求めてください", "num": 1, "tol": 0.002 },
+  { "id": "calc3-3", "kind": "calculus", "q": "y = (3x + 1)^2 (2x − 1)^3 の x = 0 における微分係数を求めてください", "num": 0, "tol": 0.002 },
+  { "id": "calc3-4", "kind": "calculus", "q": "y = (sin2x)^3 · cos3x の x = π/4 における微分係数を α とするとき √2α の値を求めてください", "num": -3, "tol": 0.002 },
+  { "id": "calc3-5", "kind": "calculus", "q": "y = 2x/(x + 2) の x = 0 における微分係数を求めてください", "num": 1, "tol": 0.002 },
+  { "id": "calc3-6", "kind": "calculus", "q": "∫[0→1] ⁵√x dx = a として 6a の値を求めてください（ヒント：ⁿ√x = x^(1/n)）", "num": 5, "tol": 0.002 },
+  { "id": "calc3-7", "kind": "calculus", "q": "∫[16→144] 1/√(x^3) dx = b として 12b の値を求めてください", "num": 4, "tol": 0.002 },
+  { "id": "calc3-8", "kind": "calculus", "q": "∫[0→π/2] sin^3 x dx = c として 6c の値を求めてください", "num": 4, "tol": 0.002 },
+  { "id": "calc3-9", "kind": "calculus", "q": "2∫[1→0] e^(−2x+1) dx + 1/e − e = d の値を求めてください", "num": -4.7008047745752055, "tol": 0.002 },
+  { "id": "calc3-10", "kind": "calculus", "q": "∫[log2→log5] e^(3x) dx = f の値を求めてください", "num": 39, "tol": 0.002 },
+  { "id": "la-det", "kind": "linalg", "q": "行列 A = [[2, 1], [1, 3]]（1 行目 2 1、2 行目 1 3）の行列式を求めてください", "num": 5, "tol": 0.002 },
+  { "id": "la-inv", "kind": "linalg", "q": "行列 A = [[1, 2], [3, 4]] の逆行列の 2 行 1 列の成分を小数で答えてください", "num": 1.5, "tol": 0.002 },
+  { "id": "la-eig", "kind": "linalg", "q": "行列 A = [[2, 1], [1, 2]] の固有値のうち大きいほうを求めてください", "num": 3, "tol": 0.002 },
+  { "id": "la-solve", "kind": "linalg", "q": "連立一次方程式 2x + y = 3、x + 3y = 5 の y の値を小数で答えてください", "num": 1.4, "tol": 0.002 }
 ]

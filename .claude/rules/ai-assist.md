@@ -13,6 +13,8 @@ paths:
   - "Sources/CampusHub/Views/AssistView.swift"
   - "Tests/CampusHubTests/Assist*.swift"
   - "windows/test/assist*.js"
+  - "windows/test/tools.test.js"
+  - "shared/math-cases.json"
   - "bench/ai/**"
 ---
 
@@ -90,3 +92,21 @@ paths:
   そのため、キャンパスハブの精度の工夫はアプリの中（指示・道具・OCR）で行い、スキルには頼っていない。
 - Mac と Windows のちがい：OCR（Vision ⇔ Windows.Media.Ocr）／埋め込み（`/v1/embeddings` は MLX だけ）／道具の呼び出し（winX は Gemma 4 で呼べることを確かめた。MLX は未確認）／lisorizon-winX は GPU が無い PC では CPU で動く。
 - **未確認**：Mac の実機（MLX で道具が呼ばれるか・Vision の OCR・答えの表示）、Windows のアプリの画面で「計算はアプリで…」が出ること。
+
+## AI に聞く：微分・積分・線形代数の計算とスキル（2026-12-15）
+
+- 依頼：「いろいろな関数 第3回レポート」（微分係数・定積分の 10 問）のような数学、微分積分・線形代数を解けるように。解説もしっかり。スキルや Python の計算スキルを作ってほしい。
+- **Python は使わない**（判断）：学生の PC に Python・SymPy は無い（この PC にも SymPy は無い）／AI が書いたプログラムをその場で動かすのは危ない（画面やページの文からの指示で何でも動かせてしまう）。
+  代わりに計算の道具 `calc` を広げた（Windows `calc.js` ⇔ Mac `Services/Calc.swift`、同じ規則・同じ答え）。式は木にしてから計算する（eval は使わない）。
+  - 微分は記号のまま：`diff(式, x)`＝導関数の式（calc でそのまま読める形）、`diff(式, x, a)`＝微分係数、`diff(diff(式, x), x)`＝2 階。積・商・合成関数・べき（x^x も）・三角・指数対数・逆三角。
+  - 数値：`integrate(式, x, a, b)`（二重指数型。端で ∞ になる 1/√x も。とがった点は区間を半分ずつ 6 回まで。範囲の中で NaN なら断る）、`limit(式, x, a)`（inf も。左右がちがえば断る）、`sigma`、`solve(式, x[, 下, 上])`（既定 −100〜100、符号の変わるところ）。
+  - 行列：`[[1,2],[3,4]]`・ベクトル `[1,2,3]`、det inv transpose trace rank rref linsolve eig（Durand–Kerner、重根は平均）charpoly dot cross norm eye。
+  - 答えが分数・根号・π・e・ln・(a ± b√k)/q で書けそうなら「0.833333333333（= 5/6）」と添える（`nice`）。行列の成分は分数で。
+  - 底の無い log は calc では常用対数のまま（前からの決まり）。微分積分の log は自然対数なので、スキルで「ln と書く」と伝える。
+- スキル（`assist-skills.js` ⇔ `AssistPrompts.swift` の `AssistSkills`）：微分・積分・線形代数・関数・方程式。学生の質問の文・ページの文・OCR の文から分野を選び（最大 3 つ）、
+  calc の書き方と使い方を指示に足す。解き方モードでは説明のしかた（公式の名前、外側・内側、置換の表、F(上端) − F(下端) を省かない、行の操作を 1 つずつ、calc の値と合うか確かめる）も足す。道具を渡すときだけ。
+  lisorizon のスキル（SKILL.md）は API に出てこないので使っていない（前と同じ）。
+- 試験：同じ例 `shared/math-cases.json`（レポートの 10 問を含む）を `tools.test.js` と Mac の `CalcTests.sharedMathCases` の両方で読む。スキルの文・道具の説明・TOOL_LINE が両方で同じことも `tools.test.js` で確かめる。
+  `bench/ai/questions.json` に calculus（レポートの 10 問）と linalg（4 問）を足した。
+- **未確認**：Mac の `swift build`・`swift test`（この PC に Swift が無い → check-mac で）／アプリの画面で実際に聞くこと（両方）／MLX で道具が呼ばれるか。
+

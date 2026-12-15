@@ -1,6 +1,9 @@
 'use strict';
 // 「AI に聞く」で AI に渡す指示と、やりとりの組み立て（Electron なしで試験できるよう、ここには Node の部品だけ）。
 // モードは 2 つ：answer（答えだけ）・explain（解き方：ポイント → ヒント → 解き方 → 答え）。
+// 問題の分野（微分・積分・線形代数など）に合わせたスキルの指示は assist-skills.js。
+
+const Skills = require('./assist-skills');
 
 const MODES = ['answer', 'explain'];
 const MAX_PAGE_CHARS = 15000;
@@ -42,7 +45,7 @@ const DEFAULT_QUESTION = {
 };
 
 /** 計算の道具を渡すときに足す一言（assist-tools.js） */
-const TOOL_LINE = '数値の計算がある問題では、暗算や筆算をせず、まず calc の道具を呼んで計算してください。答えには道具が返した数を使ってください。式を立てるのはあなた、計算は道具です。';
+const TOOL_LINE = '数値の計算がある問題では、暗算や筆算をせず、まず calc の道具を呼んで計算してください。答えには道具が返した数を使ってください。式を立てるのはあなた、計算は道具です。微分・積分・極限・方程式・行列の計算も calc でできます。';
 
 const normMode = m => (MODES.includes(m) ? m : 'answer');
 
@@ -89,7 +92,9 @@ function userContent(turn, mode) {
  */
 function buildMessages(history, { mode, course, tools = false } = {}) {
   const m = normMode(mode);
-  const system = [tools ? TOOL_LINE : '', SYSTEM[m], courseLine(course)].filter(Boolean).join('\n');
+  // スキルは計算の道具の使い方を含むので、道具を渡すときだけ
+  const skills = tools ? Skills.block(Skills.pick(Skills.historyText(history)), m) : '';
+  const system = [tools ? TOOL_LINE : '', SYSTEM[m], skills, courseLine(course)].filter(Boolean).join('\n');
   const out = [{ role: 'system', content: system }];
   for (let i = 0; i < history.length; i++) {
     const h = history[i];

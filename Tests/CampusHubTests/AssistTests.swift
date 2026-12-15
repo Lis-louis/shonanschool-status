@@ -340,6 +340,44 @@ struct AssistEmptyAnswerTests {
         }
         #expect(Calc.run(" 1+1 ") == "1+1 = 2")
     }
+
+    /// 微分・積分・極限・方程式・行列：Windows 版と同じ例・同じ答え（shared/math-cases.json を両方の試験で読む）
+    @Test func sharedMathCases() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("shared/math-cases.json")
+        let cases = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [[String]])
+        #expect(cases.count > 50)
+        for c in cases { #expect(Calc.run(c[0]) == c[1], "\(c[0])") }
+    }
+
+    @Test func builtInNamesAndBadIntegrals() {
+        for e in ["toString(1)", "constructor", "integrate(sqrt(x), x, -1, 1)", "diff(x^2, 2)", "solve(x, x, 1)"] {
+            #expect(Calc.run(e).hasPrefix("計算できませんでした："), "\(e)")
+        }
+    }
+}
+
+/// スキル（Windows 版 tools.test.js と同じ例）
+@Suite struct AssistSkillsTests {
+    @Test func picksByProblemText() {
+        func ids(_ t: String) -> [String] { AssistSkills.pick(t).map(\.id) }
+        #expect(ids("【1】f(x) = (x^3 + 3x + 5)^3 の x = 0 における微分係数を求めてください") == ["diff"])
+        #expect(ids("【8】∫ sin^3x dx = c として 6c の値") == ["integral", "functions"])
+        #expect(ids("行列 A の固有値と固有ベクトルを求めよ") == ["linalg"])
+        #expect(ids("Please login using your details") == [])
+        #expect(ids("") == [])
+    }
+
+    @Test func addedOnlyWithToolsAndExplainAddsHowToExplain() {
+        let h = [AssistEntry(role: .user, turn: AssistTurn(image: "data:image/png;base64,AAAA", ocr: "【6】∫ x^(1/5) dx = a として 6a の値"))]
+        let answer = AssistPrompts.buildMessages(h, mode: .answer, course: nil, tools: true)[0]["content"] as? String ?? ""
+        let explain = AssistPrompts.buildMessages(h, mode: .explain, course: nil, tools: true)[0]["content"] as? String ?? ""
+        let none = AssistPrompts.buildMessages(h, mode: .answer, course: nil, tools: false)[0]["content"] as? String ?? ""
+        #expect(answer.contains("【積分のスキル】"))
+        #expect(!answer.contains("置換積分は t = …"))
+        #expect(explain.contains("置換積分は t = …"))
+        #expect(!none.contains("スキル"))
+    }
 }
 
 @Suite struct AssistToolsTests {
@@ -355,6 +393,7 @@ struct AssistEmptyAnswerTests {
             ("(1 - 0.03)^20", ["(1 - 0.03)^20"]), ("答え：250000 * (1 + 0.023)^7", ["250000 * (1 + 0.023)^7"]), ("1. 0.97^20", ["0.97^20"]),
             ("nCr(7,2) * nCr(5,2) =", ["nCr(7,2) * nCr(5,2)"]), ("10", []), ("A C D B", []), ("水平到達距離 = 31.6 m", []),
             ("2024-12-10", []), ("12/15", []), ("(b) ネットワーク層", []), ("1. 3x + 2", []),
+            ("f = integrate(exp(3*x), x, ln(2), ln(5))", ["integrate(exp(3*x), x, ln(2), ln(5))"]), ("x = 3", []),
         ]
         for (t, want) in cases { #expect(AssistTools.bareExprs(t) == want, "\(t)") }
         #expect(AssistTools.textCalls(#"$\text{calc}(\text{stdev}(12, 15, 9, 20, 14))$"#) == ["stdev(12, 15, 9, 20, 14)"])

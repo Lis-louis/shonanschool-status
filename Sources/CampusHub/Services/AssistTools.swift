@@ -10,10 +10,10 @@ enum AssistTools {
         "type": "function",
         "function": [
             "name": "calc",
-            "description": "数式を正確に計算する。四則（+ - * /）、べき乗 ^、かっこ、sqrt・ln・log・sin（ラジアン）・sind（度）・fact・nCr・mean・stdev（標本）などが使える。数値の計算は暗算せず、必ずこれを使う。",
+            "description": "数式を正確に計算する。四則（+ - * /）、べき乗 ^、かっこ、sqrt・ln（自然対数）・log（常用対数）・sin（ラジアン）・sind（度）・fact・nCr・mean・stdev（標本）など。微分 diff(式, x)・微分係数 diff(式, x, a)・定積分 integrate(式, x, 下端, 上端)・極限 limit(式, x, a)・和 sigma(式, k, 1, n)・方程式の解 solve(式, x)、行列 [[1,2],[3,4]] と det・inv・rank・rref・eig・charpoly・linsolve も使える。数値の計算は暗算せず、必ずこれを使う。",
             "parameters": [
                 "type": "object",
-                "properties": ["expression": ["type": "string", "description": "計算する式（例：3.7^3*0.17、sqrt(2)/2、nCr(10,3)）"]],
+                "properties": ["expression": ["type": "string", "description": "計算する式（例：3.7^3*0.17、diff((x^3+3x+5)^3, x, 0)、integrate(sin(x)^3, x, 0, pi/2)、det([[1,2],[3,4]])）"]],
                 "required": ["expression"],
             ] as [String: Any],
         ] as [String: Any],
@@ -92,6 +92,7 @@ enum AssistTools {
             let l = plainMath(raw)
                 .replacingOccurrences(of: #"^\s*(?:(?:[-*・]|\d+[.)．])\s+)?"#, with: "", options: .regularExpression)
                 .replacingOccurrences(of: #"^[^=：:]{0,12}[：:]\s*"#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"^[A-Za-zα-ω]\s*=\s*"#, with: "", options: .regularExpression) // 「f = 式」の f = も外す
                 .replacingOccurrences(of: #"\s*=\s*[?？]?\s*$"#, with: "", options: .regularExpression)
                 .trimmingCharacters(in: .whitespaces)
             let ops = l.hasPrefix("-") ? String(l.dropFirst()) : l

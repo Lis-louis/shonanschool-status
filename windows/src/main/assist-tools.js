@@ -53,7 +53,7 @@ function bareExprs(text) {
   const out = [];
   for (const raw of String(text ?? '').split('\n')) {
     let l = plainMath(raw).replace(/^\s*(?:(?:[-*・]|\d+[.)．])\s+)?/, '')
-      .replace(/^[^=：:]{0,12}[：:]\s*/, '').replace(/\s*=\s*[?？]?\s*$/, '').trim();
+      .replace(/^[^=：:]{0,12}[：:]\s*/, '').replace(/^[A-Za-zα-ω]\s*=\s*/, '').replace(/\s*=\s*[?？]?\s*$/, '').trim(); // 「f = 式」の f = も外す
     if (!l || l.length > 200 || !/\d/.test(l) || !/[-+*/^×÷%(]/.test(l.replace(/^-/, ''))) continue;
     if (/[ぁ-んァ-ヶ一-龠]/.test(l) || /=/.test(l)) continue;
     // 日付（2024-12-10）・分数や月日（1/3・12/15）・範囲（3-5）は、そのままの答えなので計算しない

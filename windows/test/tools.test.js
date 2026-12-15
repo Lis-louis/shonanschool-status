@@ -22,6 +22,7 @@ const BARE = [
   ['(1 - 0.03)^20', ['(1 - 0.03)^20']], ['答え：250000 * (1 + 0.023)^7', ['250000 * (1 + 0.023)^7']], ['1. 0.97^20', ['0.97^20']],
   ['nCr(7,2) * nCr(5,2) =', ['nCr(7,2) * nCr(5,2)']], ['10', []], ['A C D B', []], ['水平到達距離 = 31.6 m', []],
   ['2024-12-10', []], ['12/15', []], ['(b) ネットワーク層', []], ['1. 3x + 2', []],
+  ['f = integrate(exp(3*x), x, ln(2), ln(5))', ['integrate(exp(3*x), x, ln(2), ln(5))']], ['x = 3', []],
 ];
 
 test('計算の道具：四則・べき乗（右から）・関数・全角の記号', () => {
@@ -101,4 +102,60 @@ test('評価の採点：問題文に無い数が答えに近ければ正しい�
   assert.equal(Bench.score({ q: '3.7 cm の 17%', num: 8.61101, tol: 0.002 }, '3.7^3 * 0.17 = 7.38'), false);
   assert.equal(Bench.score({ q: '', expect: '\\(b\\)', reject: '\\(a\\)' }, '(b) ネットワーク層'), true);
   assert.equal(Bench.score({ q: '', expect: '\\(b\\)', reject: '\\(a\\)' }, '(a) か (b)'), false);
+});
+
+// 微分・積分・行列（Mac 版 CalcTests.sharedMathCases と同じ例：shared/math-cases.json）
+const MATH = JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, '../../shared/math-cases.json'), 'utf8'));
+const Skills = require('../src/main/assist-skills');
+
+test('計算の道具：微分・積分・極限・方程式・行列（いろいろな関数 第3回レポートの 10 問も）', () => {
+  for (const [e, want] of MATH) assert.equal(Calc.run(e), want, e);
+});
+
+test('計算の道具：導関数の式は calc でそのまま読めて、同じ値になる', () => {
+  for (const [f, at] of [['(x^3+3x+5)^3', 0.7], ['sin(2x)^3*cos(3x)', 0.3], ['2x/(x+2)', 1.5], ['x^(1/5)', 2], ['ln(x^2+1)', 0.4], ['atan(x^2)', 0.9]]) {
+    const d = Calc.run(`diff(${f}, x)`).split(' = ')[1];
+    const direct = Calc.evaluate(`diff(${f}, x, ${at})`);
+    const viaText = Calc.evaluate(`integrate(0, t, 0, 1) + ${d.replace(/x/g, `(${at})`)}`);
+    assert.ok(Math.abs(direct - viaText) < 1e-9, `${f}: ${d}`);
+  }
+});
+
+test('計算の道具：組み込みの名前（toString など）や、範囲の中で数にならない積分は文で返す', () => {
+  for (const e of ['toString(1)', 'constructor', 'integrate(sqrt(x), x, -1, 1)', 'diff(x^2, 2)', 'solve(x, x, 1)']) {
+    assert.match(Calc.run(e), /^計算できませんでした：/, e);
+  }
+  // 式 = 数 の確かめ・式だけの答えも、微分積分を計算する
+  assert.deepEqual(Tools.wrongEquations('diff(x^3, x, 2) = 10'), [{ expr: 'diff(x^3, x, 2)', stated: '10', actual: '12' }]);
+  assert.deepEqual(Tools.bareExprs('6*integrate(sin(x)^3, x, 0, pi/2)'), ['6*integrate(sin(x)^3, x, 0, pi/2)']);
+});
+
+test('スキル：問題の文から分野を選ぶ（ログインなどの英語には反応しない）', () => {
+  const ids = t => Skills.pick(t).map(s => s.id);
+  assert.deepEqual(ids('【1】f(x) = (x^3 + 3x + 5)^3 の x = 0 における微分係数を求めてください'), ['diff']);
+  assert.deepEqual(ids('【8】∫ sin^3x dx = c として 6c の値'), ['integral', 'functions']);
+  assert.deepEqual(ids('行列 A の固有値と固有ベクトルを求めよ'), ['linalg']);
+  assert.deepEqual(ids('Please login using your details'), []);
+  assert.deepEqual(ids(''), []);
+});
+
+test('スキル：道具を渡すときだけ、解き方モードでは説明のしかたも、指示に足す', () => {
+  const h = [{ role: 'user', text: '', image: 'data:image/png;base64,AAAA', ocr: '【6】∫ x^(1/5) dx = a として 6a の値' }];
+  const answer = Prompts.buildMessages(h, { mode: 'answer', tools: true })[0].content;
+  const explain = Prompts.buildMessages(h, { mode: 'explain', tools: true })[0].content;
+  assert.match(answer, /【積分のスキル】/);
+  assert.doesNotMatch(answer, /置換積分は t = …/);
+  assert.match(explain, /置換積分は t = …/);
+  assert.doesNotMatch(Prompts.buildMessages(h, { mode: 'answer', tools: false })[0].content, /スキル/);
+});
+
+test('スキル：Mac 版（AssistPrompts.swift の AssistSkills）と同じ文・同じ見分け方', () => {
+  const swift = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../Sources/CampusHub/Services/AssistPrompts.swift'), 'utf8').replace(/\r\n/g, '\n');
+  for (const s of Skills.SKILLS) {
+    assert.ok(swift.includes(`pattern: #"${s.pattern.source}"#,\n            ignoreCase: ${s.pattern.flags.includes('i')},`), s.id);
+    for (const l of [...s.rules, ...s.explain]) assert.ok(swift.includes(`"${l}",`), l);
+  }
+  assert.ok(swift.includes(`static let toolLine = "${Prompts.TOOL_LINE}"`));
+  const tools = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../Sources/CampusHub/Services/AssistTools.swift'), 'utf8');
+  assert.ok(tools.includes(`"description": "${Calc.TOOL.function.description}"`));
 });
