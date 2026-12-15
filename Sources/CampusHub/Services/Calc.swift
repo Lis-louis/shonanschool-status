@@ -62,7 +62,7 @@ enum Calc {
 
     // MARK: - 式の木
 
-    indirect enum Node: Equatable {
+    indirect enum Node: Equatable, Sendable {
         case num(Double), name(String), neg(Node), op(Character, Node, Node), call(String, [Node]), list([Node])
     }
 
@@ -217,7 +217,7 @@ enum Calc {
 
     // MARK: - 値（数・行列・文）
 
-    enum Value {
+    enum Value: Sendable {
         case number(Double)
         /// ベクトルは n×1 の列で持つ（vec）
         case matrix([[Double]], vec: Bool)
