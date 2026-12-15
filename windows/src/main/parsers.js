@@ -195,6 +195,8 @@ function parseCourseForms(json, config, courses, known, now = Date.now(), window
       const tm = due == null ? nt.match(/(\d{1,2}):(\d{2})\s*(まで|締切|〆切)/) : null;
       if (tm) { day.setHours(Number(tm[1]), Number(tm[2]), 0, 0); due = day.getTime(); }
     }
+    // 年の書かれていない「12月28日」を 1 月に見たとき、来年の末ではなく先月のこととみなす
+    if (due != null && due > now + 183 * 86400e3) { const d = new Date(due); d.setFullYear(d.getFullYear() - 1); due = d.getTime(); }
     const item = {
       id: `f-${f.cm}`, title, course: course?.fullName ?? null, url: url ?? course?.url ?? null,
       needsAction: true, module: f.mod ?? null, status: f.done ? 'submitted' : 'form', formURL,

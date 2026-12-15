@@ -125,6 +125,7 @@ struct AppPreferences: Codable, Equatable, Sendable {
         showToday = v(.showToday, d.showToday)
         showAttendance = v(.showAttendance, d.showAttendance)
         deadlineWindowDays = v(.deadlineWindowDays, d.deadlineWindowDays)
+        appleMailReceipts = v(.appleMailReceipts, d.appleMailReceipts)
         notificationsEnabled = v(.notificationsEnabled, d.notificationsEnabled)
         notifyHoursBefore = v(.notifyHoursBefore, d.notifyHoursBefore)
         useSampleData = v(.useSampleData, d.useSampleData)

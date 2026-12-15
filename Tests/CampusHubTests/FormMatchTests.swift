@@ -67,6 +67,23 @@ import Testing
         #expect(FormMatch.match([item("c", "振り返り", "W", due: at(12, 15, 23, 59))], [FormReceipt(formID: "W", title: "振り返り", date: at(12, 1))]).isEmpty)
     }
 
+    /// 「次回授業前日まで」の回は、締切の 1 日後までが次の授業日と重なる。先週の回に控えが付いていれば、今日の控えは今週の回
+    @Test func overlappingWeeksUseTheRoundWithoutReceipt() {
+        let items = [item("a", "振り返り", "W", opens: at(12, 8), due: at(12, 14, 23, 59)), item("b", "振り返り", "W", opens: at(12, 15), due: at(12, 21, 23, 59))]
+        let first = FormReceipt(formID: "W", title: "振り返り", date: at(12, 8, 11, 30)), second = FormReceipt(formID: "W", title: "振り返り", date: at(12, 15, 11, 45))
+        #expect(FormMatch.match(items, [first, second]) == ["a": first, "b": second])
+        // 先週の回が未確認なら、どちらの分か決められない
+        #expect(FormMatch.match(items, [second]).isEmpty)
+    }
+
+    /// 年の無い締切：1 月に見た「12月28日」は先月のこと
+    @Test func decemberDueSeenInJanuaryIsLastMonth() throws {
+        let json = String(data: try JSONSerialization.data(withJSONObject: ["forms": [form(1, "課題（締切：12月28日）", section: "第12回 12月23日")]]), encoding: .utf8)!
+        let now = Self.cal.date(from: DateComponents(year: 2027, month: 1, day: 5, hour: 12))!
+        let r = MoodleParser.parseCourseForms(json, config: DefaultConfig.university, courses: [], known: [], now: now, windowDays: 30, calendar: Self.cal)
+        #expect(r.deadlines.first?.due == at(12, 28, 23, 59))
+    }
+
     @Test func acceptsUntilOneDayAfterTheDue() {
         let i = [item("a", "課題", "X", opens: at(12, 2), due: at(12, 8, 23, 59))]
         #expect(!FormMatch.match(i, [FormReceipt(formID: "X", title: "課題", date: at(12, 9, 20))]).isEmpty)
@@ -120,6 +137,13 @@ import Testing
         #expect(ReceiptRecords.find([rec], id: "f-1", title: "第10回課題", due: at(12, 8)) == rec)
         #expect(ReceiptRecords.find([rec], id: "f-1", title: "第11回課題", due: at(12, 15)) == nil)
         #expect(ReceiptRecords.find([rec], id: "f-1", title: "第10回課題", due: at(12, 15)) == nil)
+    }
+
+    /// 設定を読み戻しても残る（読み戻す一覧に入れ忘れると、次の起動でオフに戻る）
+    @Test func settingSurvivesReload() throws {
+        var p = AppPreferences(); p.appleMailReceipts = true
+        #expect(try JSONDecoder().decode(AppPreferences.self, from: JSONEncoder().encode(p)).appleMailReceipts)
+        #expect(try JSONDecoder().decode(AppPreferences.self, from: Data("{}".utf8)).appleMailReceipts == false)
     }
 
     /// 本物の「メール」で確かめるとき：CAMPUSHUB_LIVE_MAIL=1 swift test --filter liveMail（数だけを出す）

@@ -38,14 +38,16 @@ function sameTitle(a, b) {
 function match(items, receipts) {
   const out = new Map();
   for (const r of [...receipts].sort((a, b) => a.date - b.date)) {
+    // もう控えの付いた回は候補から外す（先週の回の締切の 1 日後までと、今週の授業日が重なるため）
     const hits = items.filter(i => {
+      if (out.has(i.id)) return false;
       const byID = !!(i.formID && r.formID);
       if (byID ? i.formID !== r.formID : !sameTitle(i.title, r.title)) return false;
       const w = window(i);
       if (w) return r.date >= w[0] && r.date < w[1];
       return byID && items.filter(x => x.formID === i.formID).length === 1 && receipts.filter(x => x.formID === r.formID).length === 1;
     });
-    if (hits.length === 1 && !out.has(hits[0].id)) out.set(hits[0].id, r);
+    if (hits.length === 1) out.set(hits[0].id, r);
   }
   return out;
 }

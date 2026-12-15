@@ -43,6 +43,19 @@ test('毎週同じフォームは、その週の控えだけ', () => {
   assert.equal(F.match([item('c', '振り返り', 'W', null, at(12, 15, 23, 59))], [{ formID: 'W', title: '振り返り', date: at(12, 1) }]).size, 0);
 });
 
+test('週の境目が重なるときは、まだ控えの無い回に使う', () => {
+  const items = [item('a', '振り返り', 'W', at(12, 8), at(12, 14, 23, 59)), item('b', '振り返り', 'W', at(12, 15), at(12, 21, 23, 59))];
+  const first = { formID: 'W', title: '振り返り', date: at(12, 8, 11, 30) }, second = { formID: 'W', title: '振り返り', date: at(12, 15, 11, 45) };
+  assert.deepEqual(obj(F.match(items, [first, second])), { a: first, b: second });
+  assert.equal(F.match(items, [second]).size, 0); // 先週の回が未確認なら決められない
+});
+
+test('年の無い締切：1 月に見た「12月28日」は先月のこと', () => {
+  const r = Parsers.parseCourseForms(JSON.stringify({ forms: [{ course: 5, cm: '1', mod: 'url', name: '課題（締切：12月28日）', form: 'https://docs.google.com/forms/d/e/x/viewform', url: null, section: '第12回 12月23日' }] }),
+    { trustedDomain: 'shonan-it.ac.jp', moodleBaseURL: 'https://moodle2026.shonan-it.ac.jp' }, [], [], new Date(2027, 0, 5, 12).getTime(), 30);
+  assert.equal(r.deadlines[0]?.due, at(12, 28, 23, 59));
+});
+
 test('締切の 1 日後まで・別のフォームは題名が同じでも合わない', () => {
   const i = [item('a', '課題', 'X', at(12, 2), at(12, 8, 23, 59))];
   assert.equal(F.match(i, [{ formID: 'X', title: '課題', date: at(12, 9, 20) }]).size, 1);

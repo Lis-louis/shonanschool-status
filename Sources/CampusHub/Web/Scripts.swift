@@ -728,6 +728,8 @@ enum MoodleParser {
                     if nums.count >= 2 { due = calendar.date(bySettingHour: nums[0], minute: nums[1], second: 0, of: sdate) }
                 }
             }
+            // 年の書かれていない「12月28日」を 1 月に見たとき、来年の末ではなく先月のこととみなす
+            if let d = due, d > now.addingTimeInterval(183 * day) { due = calendar.date(byAdding: .year, value: -1, to: d) ?? d }
             let status: SubmissionStatus = f.done == true ? .submitted : .form
             // 授業中に出した控えも入るよう、授業日の 0 時から
             let opens = sdate.map { calendar.startOfDay(for: $0) }

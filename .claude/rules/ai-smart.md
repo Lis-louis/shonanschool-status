@@ -33,6 +33,7 @@ paths:
 - 作り（Mac）：`Services/Google/`（GoogleAuth・GmailClient）、`Services/MailAI.swift`、`Store/Smart.swift`（`askTask`・`taskQuestion` もここ）、`Models/Domain.swift` の `TodayPlan`・`MailMessage`・`MailAIResult`、`Views/MailView.swift`。試験は `MailAITests`。
 - **指示の文は両方で同じ**（`mail-ai.js` の MAIL_SYSTEM・RECEIPT_SYSTEM・TODAY_SYSTEM ⇔ `MailAI.swift`、`main.js` の TASK_QUESTION ⇔ `AppStore.taskQuestion`）。node で同じことを確かめた。変えるときは両方。
 - まちがいを防ぐ決まり：期限は AI の「M/D」と月日が合う日付が本文にあるときだけ（`verifiedDue`、時刻も本文から）／分類・番号は決まったものだけ／今日のタスクの**順番はアプリ**（`TodayPlan`：期限切れ・督促 → 24 時間 → 3 日 → もう出せる → そのほか → 締切なし、5 件）、AI はひとことだけで、日付の入ったひとことは捨てる／控えの照合は締切の 21 日前〜1 日後に届いたものだけ。
+- （2026-12-15 に変更）フォームの控えの照合は AI を使わない形にした → `moodle-campus.md` の「フォームの提出確認」。`RECEIPT_SYSTEM` は無くなった。
 - AI は裏で 1 つずつ、いちばん軽いモデル・考える時間なし。AI に聞くの窓で聞いているあいだは待つ。メールは 40 通取り、AI が読むのは大学・Moodle からの新しい 25 通まで（3 通ずつ）。本文と AI の結果はメモリだけ（保存しない）。
 - 0.4.0 で入れた「以前の Google の情報を消す」処理は残した。クライアントを保存するときに消し終わった印を付ける（Mac `markMailDataRemoved`）ので、新しく入れたものは消えない。
 - 2026-12-10 に Windows の実機（lisorizon-winX・Gemma 4 E2B）で、サンプルのメールの分類と期限（12/15 17:00 を本文で確かめて採用）、今日のタスクのひとことが出ることを確かめた。Mac は GitHub の Mac で `swift build`・`swift test`。

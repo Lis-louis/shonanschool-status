@@ -57,13 +57,15 @@ enum FormMatch {
     static func match(_ items: [Item], _ receipts: [FormReceipt]) -> [String: FormReceipt] {
         var out: [String: FormReceipt] = [:]
         for r in receipts.sorted(by: { $0.date < $1.date }) {
+            // もう控えの付いた回は候補から外す（先週の回の締切の 1 日後までと、今週の授業日が重なるため）
             let hits = items.filter { i in
+                guard out[i.id] == nil else { return false }
                 let byID = i.formID != nil && r.formID != nil
                 guard byID ? i.formID == r.formID : sameTitle(i.title, r.title) else { return false }
                 if let w = window(i) { return w.contains(r.date) }
                 return byID && items.count { $0.formID == i.formID } == 1 && receipts.count { $0.formID == r.formID } == 1
             }
-            guard hits.count == 1, let i = hits.first, out[i.id] == nil else { continue }
+            guard hits.count == 1, let i = hits.first else { continue }
             out[i.id] = r
         }
         return out
