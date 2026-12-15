@@ -41,6 +41,8 @@ import Testing
         let m = DoneMarks.migrate(ids: ["f-1", "f-2", "f-9", "77", "mail-x"], items: items, receipted: ["f-2"])
         #expect(Set(m.keys) == ["f-2", "f-9", "77", "mail-x"])
         #expect(m["77"]?.title == "C")
+        // 控えで確かめられない人の「完了」は外さない
+        #expect(Set(DoneMarks.migrate(ids: ["f-1", "f-2"], items: items, receipted: []).keys) == ["f-1", "f-2"])
     }
 
     // MARK: 照合

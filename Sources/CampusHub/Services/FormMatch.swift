@@ -93,7 +93,8 @@ enum DoneMarks {
     static func migrate(ids: Set<String>, items: [String: DoneMark], receipted: Set<String>) -> [String: DoneMark] {
         var out: [String: DoneMark] = [:]
         for id in ids {
-            if isForm(id), items[id] != nil, !receipted.contains(id) { continue }
+            // 控えで確かめられない人（控えを読む設定をしていない など）の「完了」は、そのまま残す
+            if !receipted.isEmpty, isForm(id), items[id] != nil, !receipted.contains(id) { continue }
             out[id] = items[id] ?? DoneMark(title: "", due: nil)
         }
         return out

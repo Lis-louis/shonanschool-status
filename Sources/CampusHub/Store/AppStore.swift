@@ -345,7 +345,7 @@ final class AppStore {
         // コースのページにある、締切の書かれていないフォーム（今の回のものだけ。前の回のものは Moodle 画面にまとめる）
         for f in moodle.value?.forms ?? [] where f.recent && !f.status.isDone {
             items.append(TodoItem(id: f.id, title: f.title, detail: f.course, due: nil, url: f.formURL ?? f.url,
-                                  reason: "外部フォームです（締切の記載なし）。回答の控えメールが見つからないので、済んだらチェックしてください"))
+                                  reason: "外部フォームです（締切は不明。先生に確認してください）。回答の控えメールが見つからないので、済んだらチェックしてください"))
         }
         // AI がメールで見つけた、学生がすること（AI を使えるときだけ。分類の付いていないメールは出さない）
         if smart.ready {

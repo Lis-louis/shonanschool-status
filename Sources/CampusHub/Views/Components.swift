@@ -197,7 +197,7 @@ struct FormRow: View {
                     if let course = form.course, !course.isEmpty {
                         Text(course).font(.caption).foregroundStyle(p.subtle).lineLimit(1)
                     }
-                    Text("締切の記載なし" + (form.section.map { "（\($0)）" } ?? "")).font(.caption).foregroundStyle(p.subtle)
+                    Text("締切は不明（Moodle に記載なし・先生に確認）" + (form.section.map { "（\($0)）" } ?? "")).font(.caption).foregroundStyle(p.subtle)
                     if let t = submittedText(form.submittedAt) { Text(t).font(.caption).foregroundStyle(p.subtle) }
                 }
                 Spacer()

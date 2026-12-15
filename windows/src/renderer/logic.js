@@ -260,7 +260,7 @@ function todos(S, includeDone = false, now = Date.now(), { thisWeek = false } = 
     if (!f.recent || SubmissionStatus.isDone(f.status)) continue;
     items.push({
       id: f.id, title: f.title, detail: f.course, due: null, source: 'moodle', url: f.formURL ?? f.url,
-      reason: '外部フォームです（締切の記載なし）。回答の控えメールが見つからないので、済んだらチェックしてください',
+      reason: '外部フォームです（締切は不明。先生に確認してください）。回答の控えメールが見つからないので、済んだらチェックしてください',
       overdueHint: false,
     });
   }

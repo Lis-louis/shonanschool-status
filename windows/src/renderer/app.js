@@ -146,7 +146,7 @@ function formRow(f) {
   return `<button class="plain" data-act="openMoodle" data-url="${esc(f.url ?? '')}"><div class="deadline" style="--c:var(--${done ? 'ok' : 'accent2'})">`
     + `<span class="bar"></span><div class="body"><div class="ttl">${esc(f.title)}</div>`
     + `${f.course ? `<div class="small">${esc(f.course)}</div>` : ''}`
-    + `<div class="small">締切の記載なし${f.section ? `（${esc(f.section)}）` : ''}</div>${submittedLine(f)}</div>`
+    + `<div class="small">締切は不明（Moodle に記載なし・先生に確認）${f.section ? `（${esc(f.section)}）` : ''}</div>${submittedLine(f)}</div>`
     + `${chip(lbl, done ? 'ok' : 'warn', done ? 'checkCircle' : 'question')}</div></button>`;
 }
 

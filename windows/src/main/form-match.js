@@ -66,9 +66,11 @@ function keepDone(marks, items) {
 
 /** 前の版の「完了」（番号だけ）を引き継ぐ。今の一覧にあって控えの無いフォームは、一度だけ一覧に戻して確かめてもらう */
 function migrateDone(ids, items, receipted) {
+  // 控えで確かめられない人（控えを読む設定をしていない など）の「完了」は、そのまま残す
+  const canCheck = receipted.size > 0;
   const out = new Map();
   for (const id of ids) {
-    if (isForm(id) && items.has(id) && !receipted.has(id)) continue;
+    if (canCheck && isForm(id) && items.has(id) && !receipted.has(id)) continue;
     out.set(id, items.get(id) ?? { title: '', due: null });
   }
   return out;

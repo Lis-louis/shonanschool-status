@@ -83,6 +83,7 @@ test('「完了」の使い回しと引き継ぎ・記録', () => {
   const items = new Map([['f-1', { title: '第11回課題', due: at(12, 15) }], ['f-2', { title: '出席', due: null }], ['77', { title: 'レポート', due: at(12, 20) }]]);
   assert.deepEqual([...F.keepDone(marks, items).keys()], ['f-2', 'f-3', '77']);
   assert.deepEqual([...F.migrateDone(['f-1', 'f-2', 'f-9', '77', 'mail-x'], items, new Set(['f-2'])).keys()], ['f-2', 'f-9', '77', 'mail-x']);
+  assert.deepEqual([...F.migrateDone(['f-1', 'f-2'], items, new Set()).keys()], ['f-1', 'f-2']); // 控えが無い人の「完了」は外さない
   const rec = { itemID: 'f-1', title: '第10回課題', due: at(12, 8), receipt: {} };
   assert.equal(F.findRecord([rec], { id: 'f-1', title: '第10回課題', due: at(12, 8) }), rec);
   assert.equal(F.findRecord([rec], { id: 'f-1', title: '第11回課題', due: at(12, 15) }), null);
