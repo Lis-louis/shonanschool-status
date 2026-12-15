@@ -64,25 +64,6 @@ import Testing
         #expect(!mail("c", subject: "", from: "Shop", address: "a@shop.example", date: .now, school: false).needsAI)
     }
 
-    @Test func receiptByNameNeedsTheDateNearTheDue() {
-        let receipts = [(text: "「第7回 提出課題」の回答のコピー", date: at(2026, 12, 1))]
-        #expect(MailAI.hasReceipt(title: "第7回 提出課題（締切：12月2日）", due: at(2026, 12, 2, 23, 59), in: receipts))
-        #expect(!MailAI.hasReceipt(title: "第7回 提出課題", due: at(2027, 2, 1), in: receipts))
-        #expect(!MailAI.hasReceipt(title: "第8回 提出課題", due: nil, in: receipts))
-    }
-
-    @Test func receiptByAIKeepsValidPairsOnly() {
-        let forms: [(title: String, course: String?, due: Date?)] = [("第7回課題", nil, at(2026, 12, 2)), ("アンケート", nil, nil), ("第1回", nil, at(2026, 4, 10))]
-        let receipts = [(text: "第7回 提出フォーム", date: at(2026, 12, 1)), (text: "授業アンケート", date: at(2026, 11, 1))]
-        let m = MailAI.receiptMessages(forms: forms, receipts: receipts)
-        let user = m[1]["content"] as? String ?? ""
-        #expect(user.contains("1. 第7回課題"))
-        #expect(user.contains("控えメール：\n1. 第7回 提出フォーム"))
-        let hit = MailAI.parseReceiptAnswer(#"[{"form":1,"receipt":1},{"form":2,"receipt":2},{"form":3,"receipt":1},{"form":7,"receipt":1}]"#,
-                                            forms: forms, receipts: receipts)
-        #expect(hit == [0, 1])
-    }
-
     @Test func todayPlanOrder() {
         let now = at(2026, 12, 10, 9)
         let items = [

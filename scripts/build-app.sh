@@ -47,6 +47,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.education</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSAppleEventsUsageDescription</key><string>「メール」の受信箱から Google フォームの「回答のコピー」だけを読み、課題に回答済みか確かめるために使います（送ることや消すことはしません）。</string>
 </dict></plist>
 PLIST
 codesign --force --deep --sign - "$APP"

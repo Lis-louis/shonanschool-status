@@ -71,20 +71,29 @@ struct GmailClient: Sendable {
         return (profile.emailAddress, inbox?.messagesUnread ?? 0, messages)
     }
 
-    /// Google フォームの「回答のコピー」メール（件名・抜粋・日時）
-    func formReceipts(days: Int = 180) async throws -> [(text: String, date: Date)] {
+    /// Google フォームの「回答のコピー」メール。取り出すのはフォームの ID・題名・日時だけ（回答の中身は捨てる）
+    func formReceipts(days: Int = AppleMailReceipts.days) async throws -> [FormReceipt] {
         let list = try await get("messages", [
-            .init(name: "q", value: "from:forms-receipts-noreply@google.com newer_than:\(days)d"),
+            .init(name: "q", value: "from:\(AppleMailReceipts.sender) newer_than:\(days)d"),
             .init(name: "maxResults", value: "100"),
         ], as: ListResponse.self)
-        var out: [(String, Date)] = []
+        var out: [FormReceipt] = []
         for ref in (list.messages ?? []).prefix(100) {
-            let m = try await get("messages/\(ref.id)", [.init(name: "format", value: "metadata"), .init(name: "metadataHeaders", value: "Subject")],
-                                  as: Message.self)
+            let m = try await get("messages/\(ref.id)", [.init(name: "format", value: "full")], as: Message.self)
             let subject = m.payload?.headers?.first { $0.name.lowercased() == "subject" }?.value ?? ""
-            out.append((subject + " " + (m.snippet ?? "").plainText, Date(timeIntervalSince1970: (Double(m.internalDate ?? "0") ?? 0) / 1000)))
+            out.append(FormReceipt(formID: AppleMailReceipts.formID(inText: Self.rawText(m.payload)), title: AppleMailReceipts.title(subject),
+                                   date: Date(timeIntervalSince1970: (Double(m.internalDate ?? "0") ?? 0) / 1000)))
         }
         return out
+    }
+
+    /// 本文の部品をそのままつないだもの（リンクの URL を探すため、HTML を文字にしない）
+    static func rawText(_ p: Payload?) -> String {
+        guard let p else { return "" }
+        var b = (p.body?.data ?? "").replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while b.count % 4 != 0 { b += "=" }
+        let own = Data(base64Encoded: b).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        return ([own] + (p.parts ?? []).map { rawText($0) }).joined(separator: "\n")
     }
 
     /// 本文（text/plain を優先。無ければ HTML を文字にする）。長いものは切る

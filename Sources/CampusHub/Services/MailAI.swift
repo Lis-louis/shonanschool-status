@@ -28,14 +28,6 @@ enum MailAI {
         "- overdue は、督促・未提出の知らせなど「まだ済んでいない」「期限を過ぎた」と書かれているときだけ true。",
     ].joined(separator: "\n")
 
-    static let receiptSystem = [
-        "あなたは、Google フォームの「回答のコピー」メールと、大学の課題の一覧を照らし合わせるアシスタントです。",
-        "同じフォームへの回答だと言える組み合わせだけを、次の形の JSON の配列で返してください（前置きや説明は書かない）。",
-        "[{\"form\": 課題の番号, \"receipt\": 控えメールの番号}]",
-        "- 課題名と控えメールの件名・本文の題名が、同じ課題を指しているときだけ組にする（回の番号や授業名が違うものは組にしない）。",
-        "- 自信がないものは入れない。1 つも無ければ [] を返す。",
-    ].joined(separator: "\n")
-
     static let submitSystem = [
         "あなたは、大学の Moodle の課題・小テスト・アンケートのページを読み、学生がもう提出（回答・受験）したかを確かめるアシスタントです。",
         "ページそれぞれについて、次の形の JSON の配列だけを返してください（前置きや説明は書かない）。",
@@ -145,53 +137,6 @@ enum MailAI {
                 overdue: (x["overdue"] as? Bool) == true && !other)))
         }
         return out
-    }
-
-    // MARK: - フォームの控えメール
-
-    /// 課題名から「(出席課題)」「（締切:…）」などを除いた、照合用の名前
-    static func coreTitle(_ title: String) -> String {
-        var t = title
-        for pattern in [#"[（(][^）)]*[）)]"#, #"【[^】]*】"#, #"\[[^\]]*\]"#] {
-            t = t.replacingOccurrences(of: pattern, with: " ", options: .regularExpression)
-        }
-        return t.replacingOccurrences(of: #"\s+"#, with: "", options: .regularExpression)
-    }
-
-    /// 控えメールの日付が、課題の締切の前後に入っているか（締切の書かれていないフォームは問わない）
-    static func receiptDateOK(due: Date?, _ r: (text: String, date: Date)) -> Bool {
-        guard let due else { return true }
-        return r.date > due.addingTimeInterval(-21 * 86400) && r.date < due.addingTimeInterval(86400)
-    }
-
-    /// 控えメールの中に課題名がそのままあり、日付が締切の前後なら「回答済み」
-    static func hasReceipt(title: String, due: Date?, in receipts: [(text: String, date: Date)]) -> Bool {
-        let core = coreTitle(title)
-        guard core.count >= 3 else { return false }
-        return receipts.contains { r in
-            r.text.replacingOccurrences(of: #"\s+"#, with: "", options: .regularExpression).contains(core) && receiptDateOK(due: due, r)
-        }
-    }
-
-    /// 名前がそのままでは合わなかったものを、AI に照らし合わせてもらう頼み
-    static func receiptMessages(forms: [(title: String, course: String?, due: Date?)], receipts: [(text: String, date: Date)]) -> [[String: Any]] {
-        let f = forms.enumerated().map { i, d in
-            "\(i + 1). \(d.title)\(d.course.flatMap { $0.isEmpty ? nil : "（授業：\($0)）" } ?? "")\(d.due.map { "（締切 \(md($0))）" } ?? "")"
-        }.joined(separator: "\n")
-        let r = receipts.enumerated().map { i, x in "\(i + 1). \(clip(x.text, 160))（\(md(x.date)) に受信）" }.joined(separator: "\n")
-        return [["role": "system", "content": receiptSystem], ["role": "user", "content": "課題：\n\(f)\n\n控えメール：\n\(r)"]]
-    }
-
-    /// 答えを読む。返すのは回答済みにする課題の番号（0 から）。日付が合わない組は捨てる
-    static func parseReceiptAnswer(_ text: String, forms: [(title: String, course: String?, due: Date?)], receipts: [(text: String, date: Date)]) -> [Int] {
-        guard let arr = parseJSON(text) as? [Any] else { return [] }
-        var out = Set<Int>()
-        for case let x as [String: Any] in arr {
-            guard let fi = int(x["form"]).map({ $0 - 1 }), let ri = int(x["receipt"]).map({ $0 - 1 }),
-                  forms.indices.contains(fi), receipts.indices.contains(ri) else { continue }
-            if receiptDateOK(due: forms[fi].due, receipts[ri]) { out.insert(fi) }
-        }
-        return out.sorted()
     }
 
     // MARK: - 提出の確認（プログラムで「未提出」「判定できない」になった課題を、AI にページを読ませて確かめる。Windows 版と同じ決まり）

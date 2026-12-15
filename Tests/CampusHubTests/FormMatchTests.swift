@@ -97,4 +97,28 @@ import Testing
         let items = [item("a", "課題", "X", opens: at(12, 9), due: at(12, 15)), item("b", "課題", "X", opens: at(12, 9), due: at(12, 15))]
         #expect(FormMatch.match(items, [FormReceipt(formID: "X", title: "課題", date: at(12, 10))]).isEmpty)
     }
+
+    // MARK: 控えの取り出し・記録
+
+    @Test func keepsNoAnswersFromTheMail() throws {
+        let html = "<p>秘密の回答</p><a href=\"https://docs.google.com/forms/d/e/ABC_-1/viewform?vc=3D0\">x</a>"
+        let b64 = Data(html.utf8).base64EncodedString(options: .lineLength76Characters)
+        let base = "Content-Type: text/html\nContent-Transfer-Encoding: base64\n\n\(b64)\n\n--x--"
+        let qp = "Content-Transfer-Encoding: quoted-printable\n\n秘密の回答 <a href=3D\"https://docs.google.com/forms/d/e/ABC=\n_-1/viewform?vc=3D0\">"
+        let s = { (t: String, ago: Int, src: String) in t + AppleMailReceipts.FS + String(ago) + AppleMailReceipts.FS + src + AppleMailReceipts.RS }
+        let now = at(12, 15, 12)
+        let r = AppleMailReceipts.parse(s("フォームにご記入いただきありがとうございます: 第11回課題", 3600, base) + s("Thanks for filling out: Quiz", 60, qp)
+                                        + s("形の違うもの: 題", 5, "本文だけ"), now: now)
+        #expect(r == [FormReceipt(formID: "ABC_-1", title: "第11回課題", date: now.addingTimeInterval(-3600)),
+                      FormReceipt(formID: "ABC_-1", title: "Quiz", date: now.addingTimeInterval(-60)),
+                      FormReceipt(formID: nil, title: "題", date: now.addingTimeInterval(-5))])
+        #expect(!String(data: try JSONEncoder().encode(r), encoding: .utf8)!.contains("秘密"))
+    }
+
+    @Test func recordBelongsToOneRound() {
+        let rec = ReceiptRecord(itemID: "f-1", title: "第10回課題", course: nil, due: at(12, 8), receipt: .init(formID: "X", title: "第10回課題", date: at(12, 5)))
+        #expect(ReceiptRecords.find([rec], id: "f-1", title: "第10回課題", due: at(12, 8)) == rec)
+        #expect(ReceiptRecords.find([rec], id: "f-1", title: "第11回課題", due: at(12, 15)) == nil)
+        #expect(ReceiptRecords.find([rec], id: "f-1", title: "第10回課題", due: at(12, 15)) == nil)
+    }
 }

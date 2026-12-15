@@ -75,6 +75,8 @@ struct AppPreferences: Codable, Equatable, Sendable {
     /// ホームに出席登録（今日の授業の申告済み・未申告。授業の時間は自動で確かめる）
     var showAttendance = true
     var deadlineWindowDays = 30
+    /// Mac の「メール」から Google フォームの控えを読んで、回答済みか確かめる（オンにしたとき macOS が許可を聞く）
+    var appleMailReceipts = false
     var notificationsEnabled = false
     var notifyHoursBefore = 24
     var useSampleData = false

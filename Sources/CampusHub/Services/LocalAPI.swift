@@ -175,7 +175,8 @@ enum LocalAPI {
     static func deadline(_ d: Deadline, done: Bool) -> [String: Any] {
         ["id": d.id, "title": d.title, "course": d.course ?? NSNull(), "due": iso.string(from: d.due),
          "url": d.url?.absoluteString ?? NSNull(), "needsAction": d.needsAction, "module": d.module ?? NSNull(),
-         "status": d.status.rawValue, "formURL": d.formURL?.absoluteString ?? NSNull(), "done": done]
+         "status": d.status.rawValue, "formURL": d.formURL?.absoluteString ?? NSNull(), "done": done,
+         "submittedAt": d.submittedAt.map { iso.string(from: $0) } ?? NSNull()]
     }
 
     static func changes(_ c: CampusSnapshot?) -> [String: Any] {
@@ -395,7 +396,8 @@ extension AppStore: LocalAPISource {
         let items = all.filter { includeDone || !doneIDs.contains($0.id) }.map { LocalAPI.deadline($0, done: doneIDs.contains($0.id)) }
         let forms = m.forms.map { f -> [String: Any] in
             ["id": f.id, "title": f.title, "course": f.course ?? NSNull(), "url": f.url?.absoluteString ?? NSNull(),
-             "formURL": f.formURL?.absoluteString ?? NSNull(), "recent": f.recent, "done": doneIDs.contains(f.id)]
+             "formURL": f.formURL?.absoluteString ?? NSNull(), "recent": f.recent, "done": doneIDs.contains(f.id),
+             "status": f.status.rawValue, "submittedAt": f.submittedAt.map { LocalAPI.iso.string(from: $0) } ?? NSNull()]
         }
         return ["available": true, "items": items, "forms": forms]
     }

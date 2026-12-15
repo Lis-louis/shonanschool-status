@@ -81,6 +81,8 @@ struct SettingsView: View {
 
             AISettingsCard()
 
+            FormReceiptCard()
+
             GmailSettingsCard()
 
             APISettingsCard()

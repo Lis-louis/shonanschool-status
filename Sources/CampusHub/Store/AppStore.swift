@@ -81,7 +81,10 @@ final class AppStore {
     private(set) var monthLoading: Set<String> = []
 
     /// 「完了」にしたやることのID（内容は保存しない）
-    private(set) var doneIDs: Set<String> { didSet { defaults.set(Array(doneIDs), forKey: Self.doneKey) } }
+    var doneIDs: Set<String> { Set(doneMarks.keys) }
+    private var doneMarks: [String: DoneMark] = [:] {
+        didSet { if let d = try? JSONEncoder().encode(doneMarks) { defaults.set(d, forKey: Self.doneMarksKey) } }
+    }
     /// 「コース（教材）」から外したコース（もう受けていないコースなど）の ID
     private(set) var hiddenCourseIDs: Set<Int> { didSet { defaults.set(Array(hiddenCourseIDs), forKey: Self.hiddenCoursesKey) } }
     /// 「AI の判断を取り消す」を押した課題（ページの URL）。AI はもう提出済みにしない
@@ -98,6 +101,8 @@ final class AppStore {
     let assist = Assist()
     /// AI を使う人向け：大学メール・フォームの控えメール・今日のタスク（Smart.swift）
     let smart = Smart()
+    /// フォームの提出確認（FormCheck.swift）
+    let formCheck = FormCheck()
     /// 出席キーワード登録（Attendance.swift）
     let attendance = Attendance()
     /// 使い方の案内（Views/Tour.swift）
@@ -105,7 +110,9 @@ final class AppStore {
 
     private static let configKey = "universityConfig.v2"
     private static let prefsKey = "appPreferences.v2"
+    /// 0.14.0 までの「完了」（番号だけ）。引き継いだら消す
     private static let doneKey = "doneTodoIDs.v1"
+    private static let doneMarksKey = "doneMarks.v2"
     private static let mailRemovedKey = "mailDataRemoved.v1"
     private static let hiddenCoursesKey = "hiddenCourseIDs.v1"
     private static let aiRejectedKey = "aiSubmitRejected.v1"
@@ -136,7 +143,8 @@ final class AppStore {
         }
         config = cfg
         prefs = pr
-        doneIDs = Set(defaults.stringArray(forKey: Self.doneKey) ?? [])
+        doneMarks = defaults.data(forKey: Self.doneMarksKey).flatMap { try? JSONDecoder().decode([String: DoneMark].self, from: $0) }
+            ?? Dictionary(uniqueKeysWithValues: Set(defaults.stringArray(forKey: Self.doneKey) ?? []).map { ($0, DoneMark(title: "", due: nil)) })
         hiddenCourseIDs = Set(defaults.array(forKey: Self.hiddenCoursesKey) as? [Int] ?? [])
         aiSubmitRejected = Set(defaults.stringArray(forKey: Self.aiRejectedKey) ?? [])
         let theme = pr.themeOfficialPages ? cfg.trustedDomain : nil
@@ -149,6 +157,8 @@ final class AppStore {
         updater.store = self
         assist.store = self
         smart.store = self
+        formCheck.store = self
+        formCheck.load(defaults)
         LocalAI.ModelKeeper.shared.onLog = { [weak self] m, ok in self?.diag("AI", m, ok: ok) }
         attendance.store = self
         tour.store = self
@@ -235,7 +245,7 @@ final class AppStore {
     /// 新しく Google の情報を保存するときに呼ぶ（以前の版の情報を消す処理が、新しいものを消さないように）
     func markMailDataRemoved() { defaults.set(true, forKey: Self.mailRemovedKey) }
 
-    /// フォームの控えメールで「回答済み」にした結果を入れる（Smart.matchReceipts から）
+    /// フォームの控えメールで「回答済み」にした結果を入れる（FormCheck から）
     func applyReceipts(_ snap: MoodleSnapshot) {
         moodle = .loaded(snap)
         Task { await updateNotifications() }
@@ -251,10 +261,26 @@ final class AppStore {
     // MARK: - やること
 
     func toggleDone(_ id: String) {
-        if doneIDs.contains(id) { doneIDs.remove(id) } else { doneIDs.insert(id) }
+        if doneMarks[id] != nil { doneMarks[id] = nil }
+        else { doneMarks[id] = moodle.value.flatMap { FormCheck.info($0)[id] } ?? DoneMark(title: "", due: nil) }
         smart.scheduleToday()
         // 「完了」にした締切は通知しない（戻したらまた通知する）
         if prefs.notificationsEnabled { Task { await updateNotifications() } }
+    }
+
+    /// 先生が使い回した活動の「完了」を外す。前の版の「完了」は、はじめの 1 回だけ引き継ぎの決まりで入れ直す
+    func reconcileDone(items: [String: DoneMark], receipted: Set<String>) {
+        let next: [String: DoneMark]
+        if let old = defaults.stringArray(forKey: Self.doneKey) {
+            // 引き継ぐ前に今の版で付けたもの（題名あり）はそのまま
+            let fresh = doneMarks.filter { !$0.value.title.isEmpty }
+            next = DoneMarks.migrate(ids: Set(old).intersection(doneMarks.keys), items: items, receipted: receipted).merging(fresh) { $1 }
+            defaults.removeObject(forKey: Self.doneKey)
+        } else {
+            next = DoneMarks.keep(doneMarks, items: items)
+        }
+        if next.count != doneMarks.count { diag("アプリ", "フォームの「完了」\(doneMarks.count - next.count)件を外しました（別の回に変わった・確かめ直し）") }
+        if next != doneMarks { doneMarks = next }
     }
 
     /// コースを「コース（教材）」の一覧から外す・戻す
@@ -303,7 +329,8 @@ final class AppStore {
             }
             let overdue = d.due < now
             var reason: String = switch d.status {
-            case .form: "外部フォームです。提出したかはアプリから分からないので、済んだらチェックしてください"
+            case .form where overdue: "期限切れ・提出は未確認（出していればチェックしてください）"
+            case .form: "外部フォームです。回答の控えメールが見つからないので、済んだらチェックしてください"
             case .draft: "下書きのままで、まだ提出していません。課題のページで「課題を提出する」を押すと提出になります"
             case .notSubmitted: overdue ? "期限を過ぎていて、まだ提出していません（ページで確認）" : "まだ提出していません（ページで確認）"
             case .notOpenYet: "まだ受付が始まっていません（開始されたら取り組む）"
@@ -318,7 +345,7 @@ final class AppStore {
         // コースのページにある、締切の書かれていないフォーム（今の回のものだけ。前の回のものは Moodle 画面にまとめる）
         for f in moodle.value?.forms ?? [] where f.recent && !f.status.isDone {
             items.append(TodoItem(id: f.id, title: f.title, detail: f.course, due: nil, url: f.formURL ?? f.url,
-                                  reason: "外部フォームです（締切の記載なし）。提出したかはアプリから分からないので、済んだらチェックしてください"))
+                                  reason: "外部フォームです（締切の記載なし）。回答の控えメールが見つからないので、済んだらチェックしてください"))
         }
         // AI がメールで見つけた、学生がすること（AI を使えるときだけ。分類の付いていないメールは出さない）
         if smart.ready {
@@ -611,8 +638,8 @@ final class AppStore {
         guard gen == moodleGen, moodle.value != nil else { return }
         moodle = .loaded(snap)
         await updateNotifications()
-        // フォームの課題を、控えメールで「回答済み」にする（AI を使えるときだけ）
-        smart.matchReceipts()
+        // フォームの課題を、控えメールで「回答済み」にする
+        await formCheck.run()
     }
 
     private func fetchCampus() async -> LoadState<CampusSnapshot> {

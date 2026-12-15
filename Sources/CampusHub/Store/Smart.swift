@@ -29,7 +29,8 @@ final class Smart {
     private(set) var working = false
     private(set) var pending = 0
     private(set) var workError: String?
-    @ObservationIgnored private var receipts: [(text: String, date: Date)]?
+    /// Gmail から読んだフォームの控え（照合は FormCheck）
+    @ObservationIgnored private(set) var receipts: [FormReceipt]?
 
     /// 今日のタスクのひとこと
     struct Today: Equatable {
@@ -40,9 +41,6 @@ final class Smart {
         var error: String?
     }
     private(set) var today = Today()
-
-    /// フォームの課題の場所：締切つき（deadlines）か、締切の書かれていないもの（forms）か
-    private enum Ref { case deadline(Int), form(Int) }
 
     @ObservationIgnored private var queue: Task<Void, Never>?
     /// 並んでいる頼みの数（0 になったらモデルを降ろす）
@@ -168,7 +166,7 @@ final class Smart {
             }
             classify()
             // コースのページのフォームを先に読み終えていたら、ここで照合する
-            if let snap = store.moodle.value, !snap.formsLoading { matchReceipts() }
+            if let snap = store.moodle.value, !snap.formsLoading { Task { await store.formCheck.run() } }
         } catch GoogleAuthError.notSignedIn {
             googleSignedIn = false
             mail = .notConfigured(GoogleAuthError.notSignedIn.localizedDescription)
@@ -248,61 +246,6 @@ final class Smart {
             }
             self.store?.diag("AI", "メールを整理しました（\(ok)通\(ng > 0 ? "・読めなかった \(ng)通" : "")）")
             self.pending = 0
-            self.scheduleToday()
-        }
-    }
-
-    /// フォームの課題を、控えメールで「回答済み」にする。名前がそのまま入っているものはすぐに、
-    /// 残りは AI に照らし合わせてもらう（AppStore.scanCourseForms のあとに呼ぶ）
-    func matchReceipts() {
-        enqueue { [weak self] in
-            guard let self, self.ready, let store = self.store, let receipts = self.receipts, !receipts.isEmpty,
-                  var snap = store.moodle.value else { return }
-            // 締切つき（deadlines）と、締切の書かれていないもの（forms）の場所
-            var refs: [Ref] = snap.deadlines.indices.filter { snap.deadlines[$0].status == .form }.map { .deadline($0) }
-                + snap.forms.indices.filter { snap.forms[$0].status == .form }.map { .form($0) }
-            guard !refs.isEmpty else { return }
-            let total = refs.count
-            func info(_ r: Ref) -> (title: String, course: String?, due: Date?) {
-                switch r {
-                case .deadline(let i): (snap.deadlines[i].title, snap.deadlines[i].course, snap.deadlines[i].due)
-                case .form(let i): (snap.forms[i].title, snap.forms[i].course, nil)
-                }
-            }
-            func mark(_ r: Ref) {
-                switch r {
-                case .deadline(let i): snap.deadlines[i].status = .formReceipt
-                case .form(let i): snap.forms[i].status = .formReceipt
-                }
-            }
-            var byName = 0, byAI = 0
-            refs = refs.filter { r in
-                let x = info(r)
-                if MailAI.hasReceipt(title: x.title, due: x.due, in: receipts) { mark(r); byName += 1; return false }
-                return true
-            }
-            let rest = Array(refs.prefix(20))
-            if !rest.isEmpty {
-                let some = Array(receipts.prefix(30))
-                let forms = rest.map(info)
-                do {
-                    let answer = try await self.ask(MailAI.receiptMessages(forms: forms, receipts: some), maxTokens: 600)
-                    let hit = MailAI.parseReceiptAnswer(answer, forms: forms, receipts: some)
-                    for i in hit { mark(rest[i]); byAI += 1 }
-                } catch {
-                    store.diag("AI", "フォームの控えメールの照合に失敗: \(error.localizedDescription)", ok: false)
-                }
-            }
-            // 同じ課題の通知も回答済みにする
-            let receipted = Set(snap.deadlines.filter { $0.status == .formReceipt }.compactMap { $0.url?.absoluteString })
-            for i in snap.notices.indices where snap.notices[i].linksToActivity
-                && (snap.notices[i].url.map { receipted.contains($0.absoluteString) } ?? false) {
-                snap.notices[i].status = .formReceipt
-            }
-            store.diag("メール", "フォームの控えメール \(receipts.count)通と照合：\(total)件のうち \(byName + byAI)件が回答済み（名前で \(byName)件・AI で \(byAI)件）")
-            // 照合しているあいだに読み直していたら、古い結果は使わない
-            guard store.moodle.value?.deadlines.map(\.id) == snap.deadlines.map(\.id) else { return }
-            store.applyReceipts(snap)
             self.scheduleToday()
         }
     }
