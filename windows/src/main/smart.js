@@ -64,7 +64,7 @@ class Smart {
     this.bodies = new Map();
     /** 裏で AI に頼んでいることの様子 */
     this.work = { running: false, pending: 0, error: null };
-    this.receipts = null; // [{ text, date }]（フォームの控えメール）
+    this.receipts = null; // [{ formID, title, date }]（フォームの控えメール。照合は store.checkForms）
     /** 今日のタスクのひとこと：{ key, summary, tips, loading, error } */
     this.today = { key: '', summary: '', tips: {}, loading: false, error: null };
     this.todayTimer = null;
@@ -209,7 +209,7 @@ class Smart {
       this.classify();
       // コースのページのフォームを先に読み終えていたら、ここで照合する
       const snap = this.store.moodle.value;
-      if (snap && !snap.formsLoading) this.matchReceipts(snap);
+      if (snap && !snap.formsLoading) this.store.checkForms(snap);
     } catch (e) {
       if (e instanceof GoogleAuthError && e.kind === 'notSignedIn') { this.refreshSecrets(); this.mail = notConfigured(e.message); }
       else { this.store.diag('メール', e.message, false); this.mail = failed(e.message); }
@@ -274,37 +274,6 @@ class Smart {
       }
       this.store.diag('AI', `メールを整理しました（${ok}通${ng ? `・読めなかった ${ng}通` : ''}）`);
       this.setWork({ running: false, pending: 0 });
-      this.scheduleToday();
-    });
-  }
-
-  /**
-   * フォームの課題を、控えメールで「回答済み」にする。名前がそのまま入っているものはすぐに、
-   * 残りは AI に照らし合わせてもらう（store.scanCourseForms のあとに呼ぶ）
-   */
-  matchReceipts(snap) {
-    return this.enqueue(async () => {
-      if (!this.ready || !this.receipts?.length || !snap) return;
-      const forms = [...snap.deadlines, ...(snap.forms ?? [])].filter(d => d.status === 'form');
-      if (!forms.length) return;
-      let byName = 0, byAI = 0;
-      for (const d of forms) if (MailAI.hasReceipt(d, this.receipts)) { d.status = 'formReceipt'; byName++; }
-      const rest = forms.filter(d => d.status === 'form').slice(0, 20);
-      if (rest.length) {
-        try {
-          const receipts = this.receipts.slice(0, 30);
-          const hit = MailAI.parseReceiptAnswer(await this.ask(MailAI.receiptMessages(rest, receipts), 600), rest, receipts);
-          for (const i of hit) { rest[i].status = 'formReceipt'; byAI++; }
-        } catch (e) {
-          this.store.diag('AI', `フォームの控えメールの照合に失敗: ${e.message}`, false);
-        }
-      }
-      // 同じ課題の通知も回答済みにする
-      const byURL = new Map(snap.deadlines.filter(d => d.url).map(d => [d.url, d.status]));
-      for (const n of snap.notices ?? []) if (n.url && byURL.get(n.url) === 'formReceipt') n.status = 'formReceipt';
-      this.store.diag('メール', `フォームの控えメール ${this.receipts.length}通と照合：${forms.length}件のうち ${byName + byAI}件が回答済み（名前で ${byName}件・AI で ${byAI}件）`);
-      this.store.updateNotifications();
-      this.store.emit();
       this.scheduleToday();
     });
   }

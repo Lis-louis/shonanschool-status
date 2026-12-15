@@ -30,14 +30,6 @@ const MAIL_SYSTEM = [
   '- overdue は、督促・未提出の知らせなど「まだ済んでいない」「期限を過ぎた」と書かれているときだけ true。',
 ].join('\n');
 
-const RECEIPT_SYSTEM = [
-  'あなたは、Google フォームの「回答のコピー」メールと、大学の課題の一覧を照らし合わせるアシスタントです。',
-  '同じフォームへの回答だと言える組み合わせだけを、次の形の JSON の配列で返してください（前置きや説明は書かない）。',
-  '[{"form": 課題の番号, "receipt": 控えメールの番号}]',
-  '- 課題名と控えメールの件名・本文の題名が、同じ課題を指しているときだけ組にする（回の番号や授業名が違うものは組にしない）。',
-  '- 自信がないものは入れない。1 つも無ければ [] を返す。',
-].join('\n');
-
 const SUBMIT_SYSTEM = [
   'あなたは、大学の Moodle の課題・小テスト・アンケートのページを読み、学生がもう提出（回答・受験）したかを確かめるアシスタントです。',
   'ページそれぞれについて、次の形の JSON の配列だけを返してください（前置きや説明は書かない）。',
@@ -140,45 +132,6 @@ function parseMailAnswer(text, mails) {
   return out;
 }
 
-// MARK: - フォームの控えメール
-
-/** 課題名から「(出席課題)」「（締切:…）」などを除いた、照合用の名前 */
-function coreTitle(title) {
-  let t = String(title ?? '');
-  for (const p of [/[（(][^）)]*[）)]/g, /【[^】]*】/g, /\[[^\]]*\]/g]) t = t.replace(p, ' ');
-  return t.replace(/\s+/g, '');
-}
-
-/** 控えメールの日付が、課題の締切の前後に入っているか（締切の書かれていないフォームは問わない） */
-const receiptDateOK = (d, r) => d.due == null || (r.date > d.due - 21 * 86400e3 && r.date < d.due + 86400e3);
-
-/** 控えメールの中に課題名がそのままあり、日付が締切の前後なら「回答済み」 */
-function hasReceipt(d, receipts) {
-  const core = coreTitle(d.title);
-  if ([...core].length < 3) return false;
-  return receipts.some(r => r.text.replace(/\s+/g, '').includes(core) && receiptDateOK(d, r));
-}
-
-/** 名前がそのままでは合わなかったものを、AI に照らし合わせてもらう頼み */
-function receiptMessages(forms, receipts) {
-  const f = forms.map((d, i) => `${i + 1}. ${d.title}${d.course ? `（授業：${d.course}）` : ''}${d.due != null ? `（締切 ${md(d.due)}）` : ''}`).join('\n');
-  const r = receipts.map((x, i) => `${i + 1}. ${clip(x.text, 160)}（${md(x.date)} に受信）`).join('\n');
-  return [{ role: 'system', content: RECEIPT_SYSTEM }, { role: 'user', content: `課題：\n${f}\n\n控えメール：\n${r}` }];
-}
-
-/** 答えを読む。返すのは回答済みにする課題の番号（0 から）。日付が合わない組は捨てる */
-function parseReceiptAnswer(text, forms, receipts) {
-  const arr = parseJSON(text);
-  if (!Array.isArray(arr)) return [];
-  const out = new Set();
-  for (const x of arr) {
-    const fi = Number(x?.form) - 1, ri = Number(x?.receipt) - 1;
-    if (!Number.isInteger(fi) || !Number.isInteger(ri) || !forms[fi] || !receipts[ri]) continue;
-    if (receiptDateOK(forms[fi], receipts[ri])) out.add(fi);
-  }
-  return [...out].sort((a, b) => a - b);
-}
-
 // MARK: - 提出の確認（プログラムで「未提出」「判定できない」になった課題を、AI にページを読ませて確かめる）
 
 const SUBMIT_BATCH = 3;
@@ -256,9 +209,8 @@ function parseTodayAnswer(text, items) {
 }
 
 module.exports = {
-  CATEGORIES, BATCH, BODY_CHARS, MAIL_SYSTEM, RECEIPT_SYSTEM, TODAY_SYSTEM, SUBMIT_SYSTEM,
+  CATEGORIES, BATCH, BODY_CHARS, MAIL_SYSTEM, TODAY_SYSTEM, SUBMIT_SYSTEM,
   SUBMIT_BATCH, PAGE_CHARS, submitMessages, verifiedEvidence, parseSubmitAnswer,
   parseJSON, needsAI, mailMessages, verifiedDue, parseMailAnswer,
-  coreTitle, hasReceipt, receiptMessages, parseReceiptAnswer,
   todayMessages, hasDate, parseTodayAnswer,
 };

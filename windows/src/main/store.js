@@ -12,6 +12,7 @@ const Parsers = require('./parsers');
 const Scripts = require('./scripts');
 const Sample = require('./sample');
 const Api = require('./api');
+const FormMatch = require('./form-match');
 const { Smart } = require('./smart');
 const { Attendance } = require('./attendance');
 
@@ -58,7 +59,13 @@ class AppStore {
     this.prefs = mergeDefaults(DEFAULT_PREFS, saved.prefs);
     // 使い方の案内を入れる前から使っている人（設定はあるが、案内の記録が無い）は、全体の案内ではなく新しい機能の紹介を出す
     if (saved.prefs && typeof saved.prefs === 'object' && !('tourSeenVersion' in saved.prefs)) this.prefs.tourSeenVersion = '0.11.0';
-    this.doneIDs = new Set(Array.isArray(saved.doneIDs) ? saved.doneIDs : []);
+    /** 手で付けた「完了」：id → { title, due }。doneIDs だけがあるのは 0.14.0 までの設定（引き継ぐまで oldDone に置く） */
+    const marks = Array.isArray(saved.doneMarks) ? saved.doneMarks.filter(x => Array.isArray(x) && typeof x[0] === 'string' && x[1]) : null;
+    this.oldDone = marks ? null : new Set(Array.isArray(saved.doneIDs) ? saved.doneIDs : []);
+    this.doneMarks = new Map(marks ?? [...this.oldDone].map(id => [id, { title: '', due: null }]));
+    /** 控えで回答済みにした記録（課題名・授業・日時・フォームの ID だけ）と、短い URL の行き先 */
+    this.formRecords = Array.isArray(saved.formRecords) ? saved.formRecords.filter(r => r?.itemID && r.receipt) : [];
+    this.formLinks = saved.formLinks && typeof saved.formLinks === 'object' ? saved.formLinks : {};
     /** 「コース（教材）」から外したコース（もう受けていないコースなど）の ID */
     this.hiddenCourses = new Set(Array.isArray(saved.hiddenCourses) ? saved.hiddenCourses.filter(Number.isSafeInteger) : []);
     /** 「AI の判断を取り消す」を押した課題（ページの URL）。AI はもう提出済みにしない */
@@ -162,7 +169,8 @@ class AppStore {
   save() {
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      fs.writeFileSync(this.file + '.tmp', JSON.stringify({ config: this.config, prefs: this.prefs, doneIDs: [...this.doneIDs], hiddenCourses: [...this.hiddenCourses], aiSubmitRejected: [...this.aiSubmitRejected], mailDataRemoved: this.mailDataRemoved, urlsFixed: this.urlsFixed, aiDefaultApplied: this.aiDefaultApplied, apiTokens: this.apiTokenList }, null, 2));
+      fs.writeFileSync(this.file + '.tmp', JSON.stringify({ config: this.config, prefs: this.prefs, ...(this.oldDone ? { doneIDs: [...this.doneIDs] } : { doneMarks: [...this.doneMarks] }),
+        formRecords: this.formRecords, formLinks: this.formLinks, hiddenCourses: [...this.hiddenCourses], aiSubmitRejected: [...this.aiSubmitRejected], mailDataRemoved: this.mailDataRemoved, urlsFixed: this.urlsFixed, aiDefaultApplied: this.aiDefaultApplied, apiTokens: this.apiTokenList }, null, 2));
       fs.renameSync(this.file + '.tmp', this.file);
     } catch (e) {
       this.diag('全体', `設定を保存できませんでした: ${e.message}`, false);
@@ -336,8 +344,49 @@ class AppStore {
     this.smart.scheduleToday(0);
   }
 
+  get doneIDs() { return new Set(this.doneMarks.keys()); }
+
+  /**
+   * フォームの提出確認（Mac 版 FormCheck と同じ決まり）。控えと照合して「回答済み」にし、使い回された活動の「完了」を外す
+   */
+  async checkForms(snap) {
+    const receipts = this.smart.receipts ?? [];
+    const all = () => [...snap.deadlines, ...(snap.forms ?? [])].filter(d => d.status === 'form');
+    for (const u of new Set(all().map(d => d.formURL).filter(Boolean))) {
+      if (!this.formLinks[u]) { const id = await FormMatch.resolve(u); if (id) this.formLinks[u] = id; }
+    }
+    // 確かめているあいだに読み直していたら、古い一覧には入れない
+    if (this.moodle.value !== snap) return;
+    const forms = all();
+    const items = forms.map(d => ({ id: d.id, title: d.title, formID: this.formLinks[d.formURL] ?? null, opens: d.opens ?? null, due: d.due ?? null }));
+    const hits = FormMatch.match(items, receipts);
+    const receipted = new Set();
+    for (const d of forms) {
+      let rec = FormMatch.findRecord(this.formRecords, d);
+      if (!rec && hits.has(d.id)) this.formRecords.push(rec = { itemID: d.id, title: d.title, course: d.course ?? null, due: d.due ?? null, receipt: hits.get(d.id) });
+      if (rec) { d.status = 'formReceipt'; d.submittedAt = rec.receipt.date; receipted.add(d.id); }
+    }
+    // 同じ課題の通知も回答済みにする
+    const urls = new Set(snap.deadlines.filter(d => d.url && d.status === 'formReceipt').map(d => d.url));
+    for (const n of snap.notices ?? []) if (n.url && Parsers.isActivityURL(n.url) && urls.has(n.url)) n.status = 'formReceipt';
+    const info = FormMatch.infoOf(snap), before = this.doneMarks.size;
+    if (this.oldDone) {
+      // 引き継ぐ前に今の版で付けたもの（題名あり）はそのまま
+      const fresh = [...this.doneMarks].filter(([, m]) => m.title);
+      this.doneMarks = new Map([...FormMatch.migrateDone([...this.oldDone].filter(id => this.doneMarks.has(id)), info, receipted), ...fresh]);
+      this.oldDone = null;
+    } else this.doneMarks = FormMatch.keepDone(this.doneMarks, info);
+    if (this.doneMarks.size !== before) this.diag('アプリ', `フォームの「完了」${before - this.doneMarks.size}件を外しました（別の回に変わった・確かめ直し）`, true);
+    this.diag('メール', `フォームの提出確認：控え ${receipts.length}通・フォーム ${items.length}件（ID が分かるもの ${items.filter(i => i.formID).length}件）→ 回答済み ${receipted.size}件`, true);
+    this.save();
+    this.updateNotifications();
+    this.emit();
+    this.smart.scheduleToday();
+  }
+
   toggleDone(id) {
-    if (this.doneIDs.has(id)) this.doneIDs.delete(id); else this.doneIDs.add(id);
+    if (this.doneMarks.has(id)) this.doneMarks.delete(id);
+    else this.doneMarks.set(id, FormMatch.infoOf(this.moodle.value).get(id) ?? { title: '', due: null });
     this.save();
     this.emit();
     this.smart?.scheduleToday();
@@ -514,8 +563,8 @@ class AppStore {
       if (gen === this.formScanGen && this.moodle.value === snap) {
         this.updateNotifications();
         this.emit();
-        // フォームの課題を、控えメールで「回答済み」にする（AI を使えるときだけ）
-        this.smart.matchReceipts(snap);
+        // フォームの課題を、控えメールで「回答済み」にする
+        this.checkForms(snap).catch(e => this.diag('メール', `フォームの提出確認に失敗: ${e.message}`, false));
       }
     }
   }

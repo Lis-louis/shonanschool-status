@@ -121,4 +121,11 @@ import Testing
         #expect(ReceiptRecords.find([rec], id: "f-1", title: "第11回課題", due: at(12, 15)) == nil)
         #expect(ReceiptRecords.find([rec], id: "f-1", title: "第10回課題", due: at(12, 15)) == nil)
     }
+
+    /// 本物の「メール」で確かめるとき：CAMPUSHUB_LIVE_MAIL=1 swift test --filter liveMail（数だけを出す）
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["CAMPUSHUB_LIVE_MAIL"] == "1")) func liveMail() async throws {
+        let r = try await AppleMailReceipts.fetch()
+        print("控え \(r.count)通・フォームが分かるもの \(r.count { $0.formID != nil })通・フォームの種類 \(Set(r.compactMap(\.formID)).count)")
+        #expect(!r.isEmpty && r.allSatisfy { $0.formID != nil && !$0.title.isEmpty })
+    }
 }

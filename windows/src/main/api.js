@@ -107,10 +107,11 @@ function deadlinesPayload(moodle, doneIDs, includeDone) {
   const all = [...(moodle.deadlines ?? []), ...(moodle.calendarDue ?? [])].filter(d => !seen.has(d.id) && seen.add(d.id)).sort((a, b) => a.due - b.due);
   const items = all.filter(d => includeDone || !doneIDs.has(d.id)).map(d => ({
     id: String(d.id), title: d.title, course: d.course ?? null, due: iso(d.due), url: d.url ?? null, needsAction: d.needsAction !== false,
-    module: d.module ?? null, status: d.status ?? 'unknown', formURL: d.formURL ?? null, done: doneIDs.has(d.id),
+    module: d.module ?? null, status: d.status ?? 'unknown', formURL: d.formURL ?? null, done: doneIDs.has(d.id), submittedAt: d.submittedAt != null ? iso(d.submittedAt) : null,
   }));
   const forms = (moodle.forms ?? []).map(f => ({ id: String(f.id), title: f.title, course: f.course ?? null, url: f.url ?? null,
-    formURL: f.formURL ?? null, recent: !!f.recent, done: doneIDs.has(f.id) }));
+    formURL: f.formURL ?? null, recent: !!f.recent, done: doneIDs.has(f.id),
+    status: f.status ?? 'form', submittedAt: f.submittedAt != null ? iso(f.submittedAt) : null }));
   return { available: true, items, forms };
 }
 

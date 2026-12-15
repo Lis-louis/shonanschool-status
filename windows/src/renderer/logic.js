@@ -242,7 +242,7 @@ function todos(S, includeDone = false, now = Date.now(), { thisWeek = false } = 
     }
     const overdue = d.due < now;
     let reason;
-    if (d.status === 'form') reason = '外部フォームです。提出したかはアプリから分からないので、済んだらチェックしてください';
+    if (d.status === 'form') reason = overdue ? '期限切れ・提出は未確認（出していればチェックしてください）' : '外部フォームです。回答の控えメールが見つからないので、済んだらチェックしてください';
     else if (d.status === 'draft') reason = '下書きのままで、まだ提出していません。課題のページで「課題を提出する」を押すと提出になります';
     else if (d.status === 'notSubmitted') reason = overdue ? '期限を過ぎていて、まだ提出していません（ページで確認）' : 'まだ提出していません（ページで確認）';
     else if (d.status === 'notOpenYet') reason = 'まだ受付が始まっていません（開始されたら取り組む）';
@@ -260,7 +260,7 @@ function todos(S, includeDone = false, now = Date.now(), { thisWeek = false } = 
     if (!f.recent || SubmissionStatus.isDone(f.status)) continue;
     items.push({
       id: f.id, title: f.title, detail: f.course, due: null, source: 'moodle', url: f.formURL ?? f.url,
-      reason: '外部フォームです（締切の記載なし）。提出したかはアプリから分からないので、済んだらチェックしてください',
+      reason: '外部フォームです（締切の記載なし）。回答の控えメールが見つからないので、済んだらチェックしてください',
       overdueHint: false,
     });
   }

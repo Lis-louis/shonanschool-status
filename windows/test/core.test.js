@@ -144,11 +144,11 @@ test('コースのページで見つけたフォームを、締切あり・な�
     url: `https://moodle2026.shonan-it.ac.jp/mod/url/view.php?id=${cm}`, section: '', current: false, position: 1, dates: '', text: '', done: false, ...o });
   const json = JSON.stringify({ stats: { courses: 2 }, forms: [
     f(1, { name: '第8回 課題（12/1まで）' }),                          // 名前の締切
-    f(2, { dates: '期限: 2026年 11月 20日(金曜日) 23:59' }),            // 締切を過ぎた
+    f(2, { dates: '期限: 2026年 11月 20日(金曜日) 23:59' }),            // 締切を過ぎた → 14 日は「提出は未確認」として残す
     f(3, { section: '第8回 11月25日' }),                                 // セクションの日付が今週 → 今の回
     f(4, { section: '第6回 11月1日' }),                                  // 前の回
     f(10, { section: '第2回 10月7日' }),                                 // 1か月以上前の回 → 出さない
-    f(11, { name: '出席確認（15:30まで）', section: '11/20：第7回' }),    // 時刻だけ → 授業の日のその時刻（過ぎた）
+    f(11, { name: '出席確認（15:30まで）', section: '11/20：第7回' }),    // 時刻だけ → 授業の日のその時刻（過ぎた → 残す）
     f(12, { name: '出席確認（15:30まで）', section: '11/26：第8回' }),    // 時刻だけ → 明日の15:30
     f(13, { name: '提出課題（締切：次回授業前日夜23:59まで）', section: '第９回 11月25日', text: '第９回 11月25日 の資料' }), // → 12/1 23:59
     f(14, { name: '#7 課題', section: 'DS入門1 #7 データを読む (1)（6月2日）' }), // 前学期（来年の6月ではない）→ 出さない
@@ -160,11 +160,13 @@ test('コースのページで見つけたフォームを、締切あり・な�
     f(9, { form: 'https://evil.example/forms' }),                       // フォームではない（スクリプト側で除くが念のため）
   ] });
   const r = P.parseCourseForms(json, C, courses, ['8'], now, 30);
-  assert.deepEqual(r.deadlines.map(d => d.id).sort(), ['f-1', 'f-12', 'f-13']);
-  assert.equal(r.deadlines[0].due, new Date(2026, 10, 26, 15, 30).getTime());
-  assert.equal(r.deadlines[1].due, new Date(2026, 11, 1, 23, 59).getTime());
-  assert.equal(r.deadlines[2].due, new Date(2026, 11, 1, 23, 59).getTime());
-  assert.equal(r.skipped, 4);
+  assert.deepEqual(r.deadlines.map(d => d.id).sort(), ['f-1', 'f-11', 'f-12', 'f-13', 'f-2']);
+  assert.equal(r.deadlines[0].due, new Date(2026, 10, 20, 15, 30).getTime());
+  assert.equal(r.deadlines[1].due, new Date(2026, 10, 20, 23, 59).getTime());
+  assert.equal(r.deadlines[2].due, new Date(2026, 10, 26, 15, 30).getTime());
+  assert.equal(r.deadlines[3].due, new Date(2026, 11, 1, 23, 59).getTime());
+  assert.equal(r.deadlines[4].due, new Date(2026, 11, 1, 23, 59).getTime());
+  assert.equal(r.skipped, 2);
   const byID = Object.fromEntries(r.forms.map(x => [x.id, x]));
   assert.equal(byID['f-3'].recent, true);
   assert.equal(byID['f-4'].recent, false);

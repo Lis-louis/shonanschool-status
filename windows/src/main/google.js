@@ -10,6 +10,7 @@ const http = require('node:http');
 const { shell } = require('electron');
 const { GoogleSecrets } = require('./secrets');
 const { plainText } = require('./parsers');
+const FormMatch = require('./form-match');
 
 const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
 
@@ -201,14 +202,14 @@ class GmailClient {
     return clipBody(bodyText(m.payload), max);
   }
 
-  /** Google フォームの「回答のコピー」メール（件名・抜粋・日時） */
-  async formReceipts(days = 180) {
+  /** Google フォームの「回答のコピー」メール。取り出すのはフォームの ID・題名・日時だけ（回答の中身は捨てる） */
+  async formReceipts(days = 45) {
     const list = await this.get('messages', [['q', `from:forms-receipts-noreply@google.com newer_than:${days}d`], ['maxResults', '100']]);
     const out = [];
     for (const ref of (list.messages ?? []).slice(0, 100)) {
-      const m = await this.get(`messages/${ref.id}`, [['format', 'metadata'], ['metadataHeaders', 'Subject']]);
+      const m = await this.get(`messages/${ref.id}`, [['format', 'full']]);
       const subject = m.payload?.headers?.find(h => h.name.toLowerCase() === 'subject')?.value ?? '';
-      out.push({ text: subject + ' ' + plainText(m.snippet ?? ''), date: Number(m.internalDate ?? 0) });
+      out.push({ formID: FormMatch.formIDInText(rawText(m.payload)), title: FormMatch.receiptTitle(subject), date: Number(m.internalDate ?? 0) });
     }
     return out;
   }
@@ -217,6 +218,9 @@ class GmailClient {
 // MARK: - 本文
 
 const b64 = s => Buffer.from(String(s ?? '').replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+
+/** 本文の部品をそのままつないだもの（リンクの URL を探すため、HTML を文字にしない） */
+const rawText = p => (p ? [b64(p.body?.data), ...(p.parts ?? []).map(rawText)].join('\n') : '');
 
 /** メールの部品から本文の文字を取り出す（text/plain → text/html の順） */
 function bodyText(payload) {

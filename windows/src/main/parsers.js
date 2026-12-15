@@ -198,9 +198,12 @@ function parseCourseForms(json, config, courses, known, now = Date.now(), window
     const item = {
       id: `f-${f.cm}`, title, course: course?.fullName ?? null, url: url ?? course?.url ?? null,
       needsAction: true, module: f.mod ?? null, status: f.done ? 'submitted' : 'form', formURL,
+      // その回の授業日（授業中に出した控えも入るよう 0 時から）。控えメールとの照合に使う
+      opens: sdate != null ? new Date(sdate).setHours(0, 0, 0, 0) : null,
     };
     if (due != null) {
-      if (due < now || due > now + windowDays * 86400e3) { skipped++; continue; }
+      // 過ぎたものは 14 日間「期限切れ・提出は未確認」として残す（消すと、済んだように見えるため）
+      if (due < now - 14 * 86400e3 || due > now + windowDays * 86400e3) { skipped++; continue; }
       deadlines.push({ ...item, due });
     } else if (sdate != null && sdate < now - 30 * 86400e3) {
       // 1か月以上前の回のフォーム（前学期など）は、もう受け付けていないとみなす

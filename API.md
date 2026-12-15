@@ -65,13 +65,15 @@ curl -H "Authorization: Bearer chk_xxxxxxxx" http://127.0.0.1:47321/v1/timetable
 ```json
 { "available": true,
   "items": [ { "id": "123", "title": "レポート1", "course": "情報科学概論", "due": "2026-12-10T14:59:00Z",
-               "url": "https://…", "needsAction": true, "module": "assign", "status": "notSubmitted", "formURL": null, "done": false } ],
-  "forms": [ { "id": "…", "title": "…", "course": "…", "url": "…", "formURL": "…", "recent": true, "done": false } ] }
+               "url": "https://…", "needsAction": true, "module": "assign", "status": "notSubmitted", "formURL": null, "done": false, "submittedAt": null } ],
+  "forms": [ { "id": "…", "title": "…", "course": "…", "url": "…", "formURL": "…", "recent": true, "done": false,
+               "status": "formReceipt", "submittedAt": "2026-12-12T06:59:00Z" } ] }
 ```
 
 - `items` は締切の早い順です。`status` は `submitted`・`notSubmitted`・`unknown` などの提出の状態です（`submittedAI`＝AI がページを読んで提出済みと判断・`draft`＝下書きのまま未提出。0.13.0 から）。
 - `done` は、キャンパスハブの画面で「完了」にしたかどうかです。
 - `forms` は、締切の書かれていない外部フォームの課題です。
+- `submittedAt` は、フォームの控えメールが届いた日時です（`status` が `formReceipt` のとき。ほかは `null`）。`form` は「控えが見つからない」で、未提出と決まったわけではありません。締切を過ぎたフォームも 14 日間は `items` に残ります。
 
 ### `GET /v1/changes`（休講・補講・教室変更）
 

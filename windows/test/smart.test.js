@@ -56,23 +56,6 @@ test('AI に読ませるのは大学・Moodle のメールだけ', () => {
   assert.equal(M.needsAI({ isFromSchool: false, from: 'Shop', fromAddress: 'a@shop.example' }), false);
 });
 
-test('フォームの控え：名前がそのまま入っていて、日付が締切の前後なら回答済み', () => {
-  const receipts = [{ text: '「第7回 提出課題」の回答のコピー', date: at(2026, 12, 1) }];
-  assert.equal(M.hasReceipt({ title: '第7回 提出課題（締切：12月2日）', due: at(2026, 12, 2, 23, 59) }, receipts), true);
-  assert.equal(M.hasReceipt({ title: '第7回 提出課題', due: at(2027, 2, 1) }, receipts), false); // 日付が離れすぎ
-  assert.equal(M.hasReceipt({ title: '第8回 提出課題', due: null }, receipts), false);
-});
-
-test('フォームの控え：AI の組み合わせは番号が正しく、日付が合うものだけ', () => {
-  const forms = [{ title: '第7回課題', due: at(2026, 12, 2) }, { title: 'アンケート', due: null }, { title: '第1回', due: at(2026, 4, 10) }];
-  const receipts = [{ text: '第7回 提出フォーム', date: at(2026, 12, 1) }, { text: '授業アンケート', date: at(2026, 11, 1) }];
-  const m = M.receiptMessages(forms, receipts);
-  assert.match(m[1].content, /1\. 第7回課題/);
-  assert.match(m[1].content, /控えメール：\n1\. 第7回 提出フォーム/);
-  const hit = M.parseReceiptAnswer('[{"form":1,"receipt":1},{"form":2,"receipt":2},{"form":3,"receipt":1},{"form":7,"receipt":1}]', forms, receipts);
-  assert.deepEqual(hit, [0, 1]); // 3 は日付が合わない、7 は無い
-});
-
 test('今日のタスク：期限切れ → 24 時間以内 → 3 日以内 → もう出せる → そのほか → 締切なし の順', () => {
   const now = at(2026, 12, 10, 9);
   const items = [
