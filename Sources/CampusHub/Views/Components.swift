@@ -165,6 +165,7 @@ struct DeadlineRow: View {
                     Text(deadline.due.formatted(.dateTime.month().day().weekday(.abbreviated).hour().minute().locale(jaLocale))
                          + (deadline.needsAction ? "" : "（提出済みかは未確認）"))
                         .font(.caption).foregroundStyle(p.subtle)
+                    if let t = submittedText(deadline.submittedAt) { Text(t).font(.caption).foregroundStyle(p.subtle) }
                 }
                 Spacer()
                 if let label = deadline.status.label {
@@ -197,6 +198,7 @@ struct FormRow: View {
                         Text(course).font(.caption).foregroundStyle(p.subtle).lineLimit(1)
                     }
                     Text("締切の記載なし" + (form.section.map { "（\($0)）" } ?? "")).font(.caption).foregroundStyle(p.subtle)
+                    if let t = submittedText(form.submittedAt) { Text(t).font(.caption).foregroundStyle(p.subtle) }
                 }
                 Spacer()
                 Chip(text: form.status.label ?? "フォーム", symbol: done ? "checkmark.circle.fill" : "questionmark.circle",
@@ -206,6 +208,13 @@ struct FormRow: View {
         }
         .buttonStyle(.plain)
     }
+}
+
+/// 控えメールの届いた日時（「12/12 15:59 に回答」）
+func submittedText(_ date: Date?) -> String? {
+    guard let date else { return nil }
+    let c = Calendar.current.dateComponents([.month, .day, .hour, .minute], from: date)
+    return String(format: "%d/%d %d:%02d に回答", c.month ?? 0, c.day ?? 0, c.hour ?? 0, c.minute ?? 0)
 }
 
 func remainingText(_ date: Date, now: Date = .now) -> String {

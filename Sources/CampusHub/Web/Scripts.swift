@@ -339,7 +339,7 @@ enum Scripts {
     // URL・ページの活動は、そのページを開いてフォームへのリンクか確かめる
     // 今のセクション → フォームらしい名前 → 新しい（下の）セクションの順に開く
     // 前回までに確かめた URL の活動（cm → フォームの URL か ""）は開き直さない
-    found.forEach(f => { if (!f.form && f.url && known && Object.prototype.hasOwnProperty.call(known, f.cm)) { f.form = known[f.cm] || null; f.cached = true; } });
+    found.forEach(f => { if (!f.form && f.url && !f.current && known && Object.prototype.hasOwnProperty.call(known, f.cm)) { f.form = known[f.cm] || null; f.cached = true; } });
     const todo = found.filter(f => !f.form && f.url && !f.cached)
       .map(f => ({ f, k: (f.current ? 4 : 0) + (HINT.test(f.name) ? 2 : 0) }))
       .sort((a, b) => b.k - a.k || b.f.position - a.f.position).map(x => x.f).slice(0, 500);

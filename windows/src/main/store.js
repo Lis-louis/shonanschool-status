@@ -579,7 +579,8 @@ class AppStore {
     if (!ids.length) return;
     try {
       // URL の活動のリンク先は変わらないので、確かめた結果を覚えておき、次からは開かない
-      this.formCache ??= {};
+      // 先生がリンク先を差し替えることがあるので、今の回はいつも開き直し（scripts.js）、1 日たったら全部を忘れる
+      if (!this.formCache || Date.now() - this.formCacheSince > 86400e3) { this.formCache = {}; this.formCacheSince = Date.now(); }
       const raw = await s.run(Scripts.moodleCourseForms, { ids, known: this.formCache }, 'page');
       const known = snap.deadlines.map(d => Parsers.cmID(d.url) ?? (d.formURL ? `form:${d.formURL}` : null)).filter(Boolean);
       const r = Parsers.parseCourseForms(typeof raw === 'string' ? raw : '', this.config, snap.courses, known, now, this.prefs.deadlineWindowDays);

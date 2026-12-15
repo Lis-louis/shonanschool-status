@@ -600,8 +600,10 @@ final class AppStore {
 
     /// Moodle の読み込みごとに増やす（裏で確認している間に更新し直したら、古い結果は使わない）
     private var moodleGen = 0
-    /// URL の活動のリンク先は変わらないので、確かめた結果（cm → フォームの URL か ""）を覚えておき、次からは開かない
+    /// 確かめた URL の活動（cm → フォームの URL か ""）。次からは開かない。
+    /// 先生がリンク先を差し替えることがあるので、今の回はいつも開き直し（Scripts 側）、1 日たったら全部を忘れる
     private var formCache: [String: String] = [:]
+    private var formCacheSince = Date.distantPast
 
     /// コースのページから、カレンダーに載らないフォーム（「URL」「ページ」「ラベル」に置かれた Google フォームなど）を探し、
     /// 締切のあるものは締切に、ないものは forms に入れる
@@ -615,6 +617,7 @@ final class AppStore {
             !hiddenCourseIDs.contains(c.id) && (c.endDate.map { $0 > now.addingTimeInterval(-14 * 86400) } ?? true)
         }.map(\.id).prefix(40)
         if !ids.isEmpty {
+            if now.timeIntervalSince(formCacheSince) > 86400 { formCache = [:]; formCacheSince = now }
             do {
                 let raw = try await s.run(Scripts.moodleCourseForms, args: ["ids": Array(ids), "known": formCache], world: .page)
                 let known = Set(snap.deadlines.compactMap { MoodleParser.cmID($0.url) ?? $0.formURL.map { "form:\($0.absoluteString)" } })

@@ -114,6 +114,13 @@ function classCell(period, text, day) {
   return `<button class="plain" data-act="openMoodle" data-url="${esc(search)}" title="対応するコースが見つからないので、Moodle で「${esc(p.title)}」を検索します">${searchCell}</button>`;
 }
 
+/** 控えメールの届いた日時（「12/12 15:59 に回答」） */
+function submittedLine(d) {
+  if (d.submittedAt == null) return '';
+  const t = new Date(d.submittedAt);
+  return `<div class="small">${t.getMonth() + 1}/${t.getDate()} ${t.getHours()}:${String(t.getMinutes()).padStart(2, '0')} に回答</div>`;
+}
+
 function deadlineRow(d) {
   const done = SubmissionStatus.isDone(d.status);
   const u = done ? 'normal' : urgency(d.due);
@@ -125,7 +132,7 @@ function deadlineRow(d) {
   const row = `<button class="plain" data-act="openMoodle" data-url="${esc(d.url ?? '')}"><div class="deadline${u !== 'normal' ? ' hot' : ''}" style="--c:var(--${color})">`
     + `<span class="bar"></span><div class="body"><div class="ttl">${esc(d.title)}</div>`
     + `${d.course ? `<div class="small">${esc(d.course)}</div>` : ''}`
-    + `<div class="small">${Fmt.mdwhm(d.due)}${d.needsAction ? '' : '（提出済みかは未確認）'}</div></div>${right}</div></button>`;
+    + `<div class="small">${Fmt.mdwhm(d.due)}${d.needsAction ? '' : '（提出済みかは未確認）'}</div>${submittedLine(d)}</div>${right}</div></button>`;
   // AI が提出済みと判断したもの：根拠の文と、まちがっていたときに戻すボタン
   if (d.status !== 'submittedAI') return row;
   return row + `<div class="aijudge">${icon('sparkles')}<span>AI がページの「${esc(d.aiEvidence ?? '')}」から提出済みと判断しました</span>`
@@ -139,7 +146,7 @@ function formRow(f) {
   return `<button class="plain" data-act="openMoodle" data-url="${esc(f.url ?? '')}"><div class="deadline" style="--c:var(--${done ? 'ok' : 'accent2'})">`
     + `<span class="bar"></span><div class="body"><div class="ttl">${esc(f.title)}</div>`
     + `${f.course ? `<div class="small">${esc(f.course)}</div>` : ''}`
-    + `<div class="small">締切の記載なし${f.section ? `（${esc(f.section)}）` : ''}</div></div>`
+    + `<div class="small">締切の記載なし${f.section ? `（${esc(f.section)}）` : ''}</div>${submittedLine(f)}</div>`
     + `${chip(lbl, done ? 'ok' : 'warn', done ? 'checkCircle' : 'question')}</div></button>`;
 }
 
