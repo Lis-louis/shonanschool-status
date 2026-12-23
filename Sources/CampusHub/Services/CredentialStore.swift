@@ -6,6 +6,11 @@ struct Credentials: Codable, Sendable, Equatable {
     var password: String
 }
 
+/// 画面の書き出し（Tests の SnapshotTests）の間は、本物のキーチェーンを読まない・書かない・消さない
+enum KeychainGuard {
+    static let off = ProcessInfo.processInfo.environment["CAMPUSHUB_SNAPSHOT"] != nil
+}
+
 /// ID・パスワードを macOS キーチェーンに保存する。
 /// - このMacのロック解除中だけ読める（`WhenUnlockedThisDeviceOnly`：iCloud同期・バックアップ移行されない）
 /// - 画面やログには出さない。使うのは公式ログインページの入力欄へ入れるときだけ
@@ -20,7 +25,7 @@ enum CredentialStore {
 
     @discardableResult
     static func save(_ c: Credentials, for s: PortalService) -> Bool {
-        guard let data = try? JSONEncoder().encode(c) else { return false }
+        guard !KeychainGuard.off, let data = try? JSONEncoder().encode(c) else { return false }
         delete(s)
         var q = query(s)
         q[kSecValueData as String] = data
@@ -30,6 +35,7 @@ enum CredentialStore {
     }
 
     static func read(_ s: PortalService) -> Credentials? {
+        guard !KeychainGuard.off else { return nil }
         var q = query(s)
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -39,6 +45,7 @@ enum CredentialStore {
     }
 
     static func delete(_ s: PortalService) {
+        guard !KeychainGuard.off else { return }
         SecItemDelete(query(s) as CFDictionary)
     }
 }
@@ -47,6 +54,7 @@ enum CredentialStore {
 enum LegacyGoogleSecrets {
     /// 残っていなければ true（もともと無い場合も含む）
     static func deleteAll() -> Bool {
+        guard !KeychainGuard.off else { return true }
         let statuses = ["clientSecret", "refreshToken"].map { key in
             SecItemDelete([kSecClass as String: kSecClassGenericPassword,
                            kSecAttrService as String: "local.campushub.google",

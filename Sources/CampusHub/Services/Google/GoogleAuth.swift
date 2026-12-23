@@ -38,6 +38,7 @@ enum GoogleSecrets {
     }
 
     static func read(_ key: Key) -> String? {
+        guard !KeychainGuard.off else { return nil }
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                 kSecAttrAccount as String: key.rawValue, kSecReturnData as String: true,
                                 kSecMatchLimit as String: kSecMatchLimitOne]

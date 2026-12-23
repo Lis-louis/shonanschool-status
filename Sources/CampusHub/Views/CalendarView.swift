@@ -12,18 +12,21 @@ struct CalendarPage: View {
     var body: some View {
         @Bindable var store = store
         Page(title: "カレンダー", subtitle: "授業・課題・予定") {
-            Card {
-                header
-                weekdayHeader
-                grid
-                legend
-                if let err = store.monthErrors[AppStore.monthKey(month)] {
-                    StatusMessage(kind: .error, message: "Moodleの予定を読み込めませんでした：\(err)", retry: true)
+            Columns {
+                Card {
+                    header
+                    weekdayHeader
+                    grid
+                    legend
+                    if let err = store.monthErrors[AppStore.monthKey(month)] {
+                        StatusMessage(kind: .error, message: "Moodleの予定を読み込めませんでした：\(err)", retry: true)
+                    }
+                    Toggle("毎週の時間割をカレンダーに表示する（祝日・休暇は反映されません）", isOn: $store.prefs.showTimetableInCalendar)
+                        .toggleStyle(SwitchRowStyle()).font(.system(.caption, design: .rounded)).foregroundStyle(p.subtle).tint(p.accent)
                 }
+            } right: {
+                dayDetail
             }
-            dayDetail
-            Toggle("毎週の時間割をカレンダーに表示する（祝日・休暇は反映されません）", isOn: $store.prefs.showTimetableInCalendar)
-                .toggleStyle(.switch).font(.system(.caption, design: .rounded)).foregroundStyle(p.subtle).tint(p.accent)
         }
         .task(id: AppStore.monthKey(month)) { await store.loadMonth(month) }
     }
@@ -31,6 +34,7 @@ struct CalendarPage: View {
     private var header: some View {
         HStack {
             Button { shift(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(SoftButtonStyle())
+                .help("前の月").accessibilityLabel("前の月")
             Spacer()
             VStack(spacing: 0) {
                 Text(month.formatted(.dateTime.year().month(.wide).locale(jaLocale)))
@@ -45,6 +49,7 @@ struct CalendarPage: View {
                 selected = cal.startOfDay(for: .now)
             }.buttonStyle(SoftButtonStyle())
             Button { shift(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(SoftButtonStyle())
+                .help("次の月").accessibilityLabel("次の月")
         }
     }
 
@@ -107,7 +112,8 @@ struct CalendarPage: View {
 
     private func shift(_ n: Int) {
         month = cal.date(byAdding: .month, value: n, to: month)!
-        selected = month
+        // 今月に戻ったら今日を、ほかの月なら 1 日を選ぶ
+        selected = cal.isDate(month, equalTo: .now, toGranularity: .month) ? cal.startOfDay(for: .now) : month
     }
 }
 
@@ -151,6 +157,8 @@ private struct DayCell: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(day.formatted(.dateTime.month().day().weekday(.wide).locale(jaLocale)) + (items.isEmpty ? "、予定なし" : "、\(items.count)件"))
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -180,7 +188,7 @@ struct CalendarRow: View {
                         Text(item.title).font(.system(.callout, design: .rounded).weight(.semibold)).foregroundStyle(p.ink)
                             .multilineTextAlignment(.leading)
                         if item.kind == .deadline { Chip(text: "締切", color: p.alert) }
-                        if item.kind == .mail { Chip(text: "メールの期限", color: p.blush) }
+                        if item.kind == .mail { Chip(text: "メールの期限", color: p.accent) }
                         if item.title.contains("休講") { Chip(text: "休講", color: p.alert) }
                     }
                     if let c = item.course { Text(c).font(.caption).foregroundStyle(p.subtle).lineLimit(1) }

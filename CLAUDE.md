@@ -32,6 +32,7 @@
 | 課題・締切・フォーム・通知・コース・時間割・休講・カレンダー・ホームの「やること」 | `.claude/rules/moodle-campus.md` |
 | 起動の演出・星と花びらの背景（鈴 AI と同じ演出） | `.claude/rules/intro-sky.md` |
 | 外のアプリ向けの API | `.claude/rules/local-api.md`（形は `API.md`） |
+| 画面の並び（2 列・設定の見出し・色・部品）・画面の書き出し | `.claude/rules/screens.md` |
 | 使い方の案内（機能を足したら新しい機能の紹介も足す） | `.claude/rules/tour.md` |
 | 配布・自動更新 | `release` スキル（`.claude/skills/release/SKILL.md`） |
 

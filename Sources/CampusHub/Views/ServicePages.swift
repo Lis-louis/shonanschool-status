@@ -22,6 +22,7 @@ struct MoodleSummary: View {
         let c = store.config
         Page(title: "Moodle", subtitle: "コース・課題・教材") {
             SampleBanner()
+            Columns {
             Card(title: "課題・締切", symbol: "flag", trailing: "過去7日〜\(store.prefs.deadlineWindowDays)日後") {
                 StateContent(state: store.moodle, service: .moodle) { snap in
                     let open = snap.deadlines.filter { !$0.status.isDone }
@@ -84,7 +85,7 @@ struct MoodleSummary: View {
                     }
                 }
             }
-
+            } right: {
             Card(title: "コース（教材）", symbol: "books.vertical") {
                 StateContent(state: store.moodle, service: .moodle) { snap in
                     // もう受けていないコースは「非表示」で一覧から外せる（下の「非表示にしたコース」から戻せる）
@@ -114,6 +115,7 @@ struct MoodleSummary: View {
                 LinkRow(title: "マイコース", symbol: "books.vertical") { store.openInApp(c.moodleCourses, service: .moodle) }
                 LinkRow(title: "今後の予定（カレンダー）", symbol: "calendar.badge.clock") { store.openInApp(c.moodleUpcoming, service: .moodle) }
                 LinkRow(title: "通知一覧", symbol: "bell") { store.openInApp(c.moodleNotifications, service: .moodle) }
+            }
             }
         }
     }
@@ -183,6 +185,7 @@ struct CampusSummary: View {
         let cs = store.config.campusSquare
         Page(title: "Campus Square", subtitle: "時間割・休講・お知らせ") {
             SampleBanner()
+            Columns {
             Card(title: "時間割", symbol: "tablecells") {
                 StateContent(state: store.campus, service: .campus) { snap in
                     if let tt = snap.timetable {
@@ -230,7 +233,7 @@ struct CampusSummary: View {
                     }
                 }
             }
-
+            } right: {
             if let portlets = store.campus.value?.portlets {
                 ForEach(portlets) { PortletCard(portlet: $0) }
             }
@@ -244,6 +247,7 @@ struct CampusSummary: View {
                 LinkRow(title: "出席キーワード登録", subtitle: SafeURL.https(cs.attendance)?.host(), symbol: "checkmark.circle") {
                     store.openInApp(SafeURL.https(cs.attendance), service: .campus)
                 }
+            }
             }
         }
     }

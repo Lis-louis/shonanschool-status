@@ -14,8 +14,12 @@ const V = { // 画面だけの状態
   showDone: false, portletOpen: new Set(),
   mailFilter: null, schoolOnly: true, mailOpen: new Set(), googleGuide: false,
   campusDay: Timetable.dayChar(Date.now()), diagAll: false,
-  inputs: {}, errors: {},
+  inputs: {}, errors: {}, settingsTab: 'login',
+  folds: new Set(), // 開いている折りたたみ（描き直しても閉じないように覚えておく）
 };
+
+// 設定の中の見出し（Mac 版 SettingsTab と同じ）
+const SETTINGS_TABS = [['login', 'ログイン'], ['display', '表示・通知'], ['ai', 'AI・メール'], ['app', 'アプリ・詳細']];
 
 const SECTIONS = [
   ['home', 'ホーム', 'home'], ['calendar', 'カレンダー', 'calendar'], ['moodle', 'Moodle', 'book'],
@@ -26,6 +30,12 @@ const attr = (k, v) => (v == null ? '' : ` data-${k}="${esc(v)}"`);
 const DOT = c => `<span class="dot5" style="--c:var(--${c})"></span>`;
 
 // MARK: - 部品
+
+/** 広いときは 2 列、狭いときは左のあとに右を続けて 1 列（style.css の .cols） */
+const columns = (left, right) => `<div class="cols"><div class="col">${left}</div><div class="col">${right}</div></div>`;
+
+/** 折りたたみ。key で開いているかを覚える（件数は変わるので key に入れない） */
+const fold = (key, title, body) => `<details data-fold="${esc(key)}"${V.folds.has(key) ? ' open' : ''}><summary>${esc(title)}</summary><div class="stack">${body}</div></details>`;
 
 function card({ title, ic, trail, tinted, body, tour }) {
   const head = title == null ? '' : `<div class="head">${ic ? `<span class="ic">${icon(ic)}</span>` : ''}<span class="title">${esc(title)}</span>`
@@ -43,7 +53,8 @@ function face(name, size) {
 }
 
 function pageTitle(title, sub) {
-  return `<div class="pagetitle"><div class="t"><h1>${icon('flower')}${esc(title)}</h1>${sub ? `<p>${esc(sub)}</p>` : ''}</div>${refreshButton()}</div>`;
+  return `<div class="pagetitle"><div class="t"><h1>${icon('flower')}${esc(title)}</h1>${sub ? `<p>${esc(sub)}</p>` : ''}</div>`
+    + `<div class="side">${refreshButton()}${S.lastUpdated ? `<span class="small">最終更新 ${Fmt.hm(S.lastUpdated)}</span>` : ''}</div></div>`;
 }
 
 function refreshButton(onHero) {
@@ -56,7 +67,7 @@ function statusMsg(kind, message, opt = {}) {
   const ic = { loading: '<span class="spin"></span>', notConfigured: icon('userKey'), error: icon('triangle'), info: icon('leaf') }[kind];
   const buttons = [];
   if (opt.retry) buttons.push(btn('再試行', 'refresh'));
-  if (opt.settings) buttons.push(btn('設定を開く', 'go', { s: 'settings' }));
+  if (opt.settings) buttons.push(btn('設定を開く', 'go', { s: 'settings', tab: opt.settingsTab ?? 'login' }));
   if (opt.loginService) buttons.push(btn('ブラウザでログイン', 'browserLogin', { s: opt.loginService }));
   return `<div class="status ${kind}"><span class="ic">${ic}</span><div><div class="msg">${esc(message)}</div>`
     + `${buttons.length ? `<div class="row">${buttons.join('')}</div>` : ''}</div></div>`;
@@ -66,7 +77,7 @@ function statusMsg(kind, message, opt = {}) {
 function stateContent(state, service, fn) {
   switch (state.state) {
     case 'loading': return statusMsg('loading', `${service ? label(service) : 'メール'}から読み込み中…`);
-    case 'notConfigured': return statusMsg('notConfigured', state.message, { settings: true, loginService: service });
+    case 'notConfigured': return statusMsg('notConfigured', state.message, { settings: true, settingsTab: service ? 'login' : 'ai', loginService: service });
     case 'failed': return statusMsg('error', state.message, { retry: true, loginService: service });
     default: return fn(state.value);
   }
@@ -194,7 +205,7 @@ function todoRow(t, tip = null, rank = null) {
   const mail = t.source === 'mail';
   return `<div class="todo${done ? ' done' : ''}" style="--c:var(--${done ? 'ok' : color})">`
     + (pr ? `<span class="rank" style="--p:var(--${PRIORITY_COLOR[pr.level]})" title="今日の優先順位 ${rank}">${rank}</span>` : '')
-    + `<button class="check" data-act="toggleDone" data-id="${esc(t.id)}" title="${done ? '未完了に戻す' : '完了にする'}">${icon(done ? 'checkCircle' : 'circle')}</button>`
+    + `<button class="check" data-act="toggleDone" data-id="${esc(t.id)}" title="${done ? '未完了に戻す' : '完了にする'}" aria-label="${esc(t.title)}を${done ? '未完了に戻す' : '完了にする'}">${icon(done ? 'checkCircle' : 'circle')}</button>`
     + `<button class="plain body" data-act="${mail ? 'openExternal' : 'openMoodle'}" data-url="${esc(t.url ?? '')}">`
     + (pr ? `<div class="prio">${chip(pr.label, PRIORITY_COLOR[pr.level])}<span class="tiny">${esc(pr.why)}</span></div>` : '')
     + `<div class="ttl"><span class="tiny">${icon(mail ? 'mail' : 'book')}</span>${esc(t.title)}</div>`
@@ -215,17 +226,18 @@ function mailRow(m) {
   const a = m.ai;
   const cat = a?.category ?? null;
   const color = cat === 'action' ? 'alert' : cat === 'classChange' ? 'warn' : 'accent2';
-  const chips = [m.unread ? chip('未読', 'blush') : '', a?.overdue ? chip('督促・未完了？', 'alert') : '', a?.due != null ? chip('期限 ' + Fmt.md(a.due), 'alert') : '',
+  const chips = [m.unread ? chip('未読') : '', a?.overdue ? chip('督促・未完了？', 'alert') : '', a?.due != null ? chip('期限 ' + Fmt.md(a.due), 'alert') : '',
     !a ? chip('AI が読んでいます', 'subtle') : a.failed ? chip('AI が読めませんでした', 'subtle') : ''].join('');
-  return `<div class="mailrow${cat === 'action' ? ' action' : ''}${open ? ' open' : ''}" data-act="toggleMail" data-id="${esc(m.id)}" style="--c:var(--${color})">`
-    + `<div class="top"><span class="ic">${icon(MailCategory.icon(cat))}</span><div class="body">`
+  return `<div class="mailrow${cat === 'action' ? ' action' : ''}${open ? ' open' : ''}" style="--c:var(--${color})">`
+    + `<button class="plain" data-act="toggleMail" data-id="${esc(m.id)}" aria-expanded="${open}"><div class="top"><span class="ic">${icon(MailCategory.icon(cat))}</span><div class="body">`
     + `<div class="subj">${m.unread ? `<b>${esc(m.subject)}</b>` : `<span class="s">${esc(m.subject)}</span>`}<span class="small">${Fmt.md(m.date)}</span></div>`
     + `<div class="row" style="gap:6px"><span class="small">${esc(m.from)}</span>${chips}</div>`
-    + (a?.summary ? `<div class="aisum">${icon('sparkles')}${esc(a.summary)}</div>` : `<div class="snip">${esc(m.snippet)}</div>`)
+    + (a?.summary ? `<div class="aisum">${icon('sparkles')}${esc(a.summary)}</div>` : open ? '' : `<div class="snip">${esc(m.snippet)}</div>`)
     + (a?.todo ? `<div class="aitodo">${icon('checklist')}${esc(a.todo)}</div>` : '')
-    + `${open ? `<div class="snip">${esc(m.snippet)}</div><div class="why">分類：${esc(MailCategory.label(cat))}（AI が本文を読んで付けました。まちがえることがあります）</div>` : ''}`
-    + `${open ? `<div class="row" style="margin-top:6px">${btn('Gmailで開く', 'openExternal', { url: gmailURL(S, m) })}</div>` : ''}`
-    + '</div></div></div>';
+    + `</div><span class="fold">${icon('down')}</span></div></button>`
+    + (open ? `<div class="more"><div class="snip">${esc(m.snippet)}</div><div class="why">分類：${esc(MailCategory.label(cat))}（AI が本文を読んで付けました。まちがえることがあります）</div>`
+      + `<div class="row" style="margin-top:6px">${btn('Gmailで開く', 'openExternal', { url: gmailURL(S, m) })}</div></div>` : '')
+    + '</div>';
 }
 
 /** AI を使えないとき：メール・今日のタスクの代わりに、lisorizon-winX を入れてもらう案内 */
@@ -235,7 +247,7 @@ function aiInvite(what) {
   if (t && !t.error) {
     body += statusMsg('loading', t.kind === 'install' ? 'lisorizon-winX を入れています…' : t.kind === 'pull' ? `モデル ${t.model ?? ''} をダウンロードしています…（${t.percent ?? 0}%）` : 'lisorizon-winX を起こしています…');
   } else {
-    body += `<div class="row">${btn(icon('plus') + 'lisorizon-winX を入れて使えるようにする', 'aiEnableSetup', {}, 'primary')}${btn('くわしく（設定）', 'go', { s: 'settings' })}</div>`;
+    body += `<div class="row">${btn(icon('plus') + 'lisorizon-winX を入れて使えるようにする', 'aiEnableSetup', {}, 'primary')}${btn('くわしく（設定）', 'go', { s: 'settings', tab: 'ai' })}</div>`;
     if (t?.error) body += statusMsg('error', t.error);
   }
   return card({ title: `${what}（AI）`, ic: 'sparkles', body });
@@ -314,19 +326,20 @@ function homeView() {
     + `${refreshButton(true)}</div></div>`;
   html += sampleBanner();
 
-  // AI を使う人向け：今日のタスク（AI が無いときは、入れてもらう案内）
-  if (S.prefs.showToday) html += S.aiReady ? todayCard() : aiInvite('今日のタスク・メールの整理');
+  let left = '', right = '', todo = '';
+  // AI を使う人向け：今日のタスク（AI が無い人への案内は、いちばん下に置く）
+  if (S.prefs.showToday && S.aiReady) left += todayCard();
 
   // 出席登録：今日の授業があるとき（授業一覧を読んだあとは、その結果があるとき）
   if (S.prefs.showAttendance) {
     const tt = S.campus.value?.timetable;
     const hasClass = tt ? Timetable.classes(tt, Timetable.dayChar(now)).length > 0 : false;
-    if (hasClass || (S.attendance?.rows ?? []).length || S.attendance?.status === 'loading') html += attendanceCard();
+    if (hasClass || (S.attendance?.rows ?? []).length || S.attendance?.status === 'loading') left += attendanceCard();
   }
 
   if (S.prefs.showTodayClasses) {
     const day = Timetable.dayChar(now);
-    html += card({
+    left += card({
       title: '今日の授業', ic: 'clock', trail: `${day}曜日`,
       body: stateContent(S.campus, 'campus', snap => {
         if (!snap.timetable) return statusMsg('info', '時間割を読み取れていません。Campus Squareのページで確認してください。');
@@ -338,11 +351,11 @@ function homeView() {
 
   if (S.prefs.showDeadlines) {
     if (S.moodle.state === 'loading' && todos(S).length === 0) {
-      html += card({ title: 'やること（まだできていないこと）', ic: 'checklist', body: statusMsg('loading', 'Moodleから読み込み中…') });
+      todo += card({ title: 'やること（まだできていないこと）', ic: 'checklist', body: statusMsg('loading', 'Moodleから読み込み中…') });
     } else {
-      html += todoCard(6, { thisWeek: true });
-      if (S.moodle.state === 'failed') html += statusMsg('error', 'Moodle：' + S.moodle.message, { retry: true, loginService: 'moodle' });
-      if (S.moodle.state === 'notConfigured') html += statusMsg('notConfigured', 'Moodle：' + S.moodle.message, { settings: true, loginService: 'moodle' });
+      todo += todoCard(6, { thisWeek: true });
+      if (S.moodle.state === 'failed') todo += statusMsg('error', 'Moodle：' + S.moodle.message, { retry: true, loginService: 'moodle' });
+      if (S.moodle.state === 'notConfigured') todo += statusMsg('notConfigured', 'Moodle：' + S.moodle.message, { settings: true, loginService: 'moodle' });
     }
   }
 
@@ -351,7 +364,7 @@ function homeView() {
     const m = S.moodle.value;
     const activeNotices = m ? m.notices.filter(n => !SubmissionStatus.isDone(n.status)) : [];
     if (activeNotices.length) {
-      body += `<div class="sub">Moodleの通知${m.unreadCount > 0 ? chip(`未読 ${m.unreadCount}`, 'blush') : ''}</div>`;
+      body += `<div class="sub">Moodleの通知${m.unreadCount > 0 ? chip(`未読 ${m.unreadCount}`) : ''}</div>`;
       body += activeNotices.slice(0, 3).map(n => `<button class="plain" data-act="openMoodle" data-url="${esc(n.url ?? '')}" data-fallback="notifications">${noticeLine(n.subject, n.read)}</button>`).join('');
     }
     body += stateContent(S.campus, 'campus', snap => {
@@ -365,11 +378,11 @@ function homeView() {
       if (!important.length && !cancelRows.length) h += lines.slice(0, 4).map(l => noticeLine(l)).join('');
       return h + `<div class="row">${btn('Campus Squareのお知らせを見る', 'go', { s: 'campusSquare', mode: 'summary' })}</div>`;
     });
-    html += card({ title: '大学からのお知らせ', ic: 'megaphone', body });
+    right += card({ title: '大学からのお知らせ', ic: 'megaphone', body });
   }
 
   if (S.prefs.showMail && S.aiReady) {
-    html += card({
+    right += card({
       title: '大学メール', ic: 'mail', trail: S.mail.value ? `未読 ${S.mail.value.unreadCount}` : null,
       body: stateContent(S.mail, null, snap => {
         const school = snap.messages.filter(x => x.isFromSchool && (x.unread || ['action', 'classChange'].includes(x.ai?.category)));
@@ -379,6 +392,9 @@ function homeView() {
       }),
     });
   }
+  if (S.prefs.showToday && !S.aiReady) right += aiInvite('今日のタスク・メールの整理');
+  // 左の列に出すものが無いときは、「やること」を左へ移す（広い窓で左だけ空くのを防ぐ）
+  html += left ? columns(left, todo + right) : columns(todo, right);
   if (S.lastUpdated) html += `<div class="small center">最終更新 ${Fmt.hm(S.lastUpdated)}</div>`;
   return html;
 }
@@ -397,35 +413,36 @@ function calendarView() {
   let grid = ['日', '月', '火', '水', '木', '金', '土'].map((d, i) => `<div class="wd${i === 0 ? ' sun' : i === 6 ? ' sat' : ''}">${d}</div>`).join('');
   for (const day of cells) {
     if (day == null) { grid += '<div></div>'; continue; }
-    const kinds = new Set(calendarItems(S, day).map(i => i.kind));
+    const list = calendarItems(S, day);
+    const kinds = new Set(list.map(i => i.kind));
     const today = sameDay(day, Date.now()), sel = sameDay(day, V.calSelected);
-    grid += `<button class="day${today ? ' today' : ''}${sel ? ' sel' : ''}" data-act="calSelect" data-t="${day}"><span class="n">${new Date(day).getDate()}</span><span class="dots">`
+    grid += `<button class="day${today ? ' today' : ''}${sel ? ' sel' : ''}" data-act="calSelect" data-t="${day}" aria-label="${Fmt.mdwLong(day)}、${list.length ? `${list.length}件` : '予定なし'}"${sel ? ' aria-current="date"' : ''}><span class="n">${new Date(day).getDate()}</span><span class="dots">`
       + (kinds.has('classSession') ? DOT('accent2') : '') + (kinds.has('moodleEvent') ? DOT('mint') : '')
       + (kinds.has('deadline') ? DOT('alert') : '') + (kinds.has('mail') ? DOT('blush') : '') + '</span></button>';
   }
   const loadingMonth = S.monthLoading.includes(key);
   const err = S.monthErrors[key];
   let html = pageTitle('カレンダー', '授業・課題・予定');
-  html += card({
-    body: `<div class="cal-head">${btn(icon('left'), 'calShift', { n: -1 })}<div class="m"><b>${Fmt.ym(m)}</b>`
-      + `${loadingMonth ? '<span class="tiny">Moodleの予定を読み込み中…</span>' : ''}</div>${btn('今日', 'calToday')}${btn(icon('right'), 'calShift', { n: 1 })}</div>`
+  const month = card({
+    body: `<div class="cal-head">${btn(icon('left'), 'calShift', { n: -1 }, 'soft', ' title="前の月" aria-label="前の月"')}<div class="m"><b>${Fmt.ym(m)}</b>`
+      + `${loadingMonth ? '<span class="tiny">Moodleの予定を読み込み中…</span>' : ''}</div>${btn('今日', 'calToday')}${btn(icon('right'), 'calShift', { n: 1 }, 'soft', ' title="次の月" aria-label="次の月"')}</div>`
       + `<div class="cal-grid">${grid}</div>`
       + `<div class="legend"><span>${DOT('accent2')}授業</span><span>${DOT('mint')}予定</span><span>${DOT('alert')}締切</span>${S.aiReady ? `<span>${DOT('blush')}メール</span>` : ''}</div>`
-      + (err ? statusMsg('error', `Moodleの予定を読み込めませんでした：${err}`, { retry: true }) : ''),
+      + (err ? statusMsg('error', `Moodleの予定を読み込めませんでした：${err}`, { retry: true }) : '')
+      + toggle('毎週の時間割をカレンダーに表示する（祝日・休暇は反映されません）', 'showTimetableInCalendar', { small: true }),
   });
   const items = calendarItems(S, V.calSelected);
-  html += card({
+  const detail = card({
     title: Fmt.mdwLong(V.calSelected), ic: 'timeline', trail: items.length ? `${items.length}件` : null,
     body: items.length ? items.map(calRow).join('') : statusMsg('info', '予定はありません。'),
   });
-  html += toggle('毎週の時間割をカレンダーに表示する（祝日・休暇は反映されません）', 'showTimetableInCalendar', { small: true });
-  return html;
+  return html + columns(month, detail);
 }
 
 function calRow(item) {
   const color = { classSession: 'accent2', moodleEvent: 'mint', deadline: 'alert', mail: 'blush' }[item.kind];
   const lbl = item.kind === 'classSession' ? (item.periodLabel ?? '授業') : item.allDay ? '終日' : Fmt.hm(item.start);
-  const tags = (item.kind === 'deadline' ? chip('締切', 'alert') : '') + (item.kind === 'mail' ? chip('メールの期限', 'blush') : '')
+  const tags = (item.kind === 'deadline' ? chip('締切', 'alert') : '') + (item.kind === 'mail' ? chip('メールの期限') : '')
     + (item.title.includes('休講') ? chip('休講', 'alert') : '');
   const act = item.kind === 'mail' ? `data-act="openExternal" data-url="${esc(item.url ?? '')}"` : item.kind === 'classSession' ? `data-act="openCampus" data-url="${esc(S.config.campusSquare.timetable)}"`
       : `data-act="openMoodle" data-url="${esc(item.url ?? '')}"`;
@@ -439,7 +456,8 @@ function calRow(item) {
 function moodleView() {
   const c = S.config;
   let html = pageTitle('Moodle', 'コース・課題・教材') + sampleBanner();
-  html += card({
+  let left = '', right = '';
+  left += card({
     title: '課題・締切', ic: 'flag', trail: `過去7日〜${S.prefs.deadlineWindowDays}日後`,
     body: stateContent(S.moodle, 'moodle', snap => {
       const open = snap.deadlines.filter(d => !SubmissionStatus.isDone(d.status));
@@ -451,8 +469,8 @@ function moodleView() {
       const doneForms = forms.filter(f => SubmissionStatus.isDone(f.status));
       let h = open.length || recent.length ? open.map(deadlineRow).join('') + recent.map(formRow).join('')
         : statusMsg('info', '提出が必要な課題はありません。');
-      if (older.length) h += `<details><summary>前の回などの、締切の書かれていないフォーム（${older.length}件）</summary><div class="stack">${older.map(formRow).join('')}</div></details>`;
-      if (done.length || doneForms.length) h += `<details><summary>提出済み・回答済み（${done.length + doneForms.length}件）</summary><div class="stack">${done.map(deadlineRow).join('')}${doneForms.map(formRow).join('')}</div></details>`;
+      if (older.length) h += fold('前の回などの、締切の書かれていないフォーム', `前の回などの、締切の書かれていないフォーム（${older.length}件）`, `${older.map(formRow).join('')}`);
+      if (done.length || doneForms.length) h += fold('提出済み・回答済み', `提出済み・回答済み（${done.length + doneForms.length}件）`, `${done.map(deadlineRow).join('')}${doneForms.map(formRow).join('')}`);
       if (snap.formsLoading) h += '<div class="small">コースのページにある Google フォームなどを確認しています…</div>';
       return h + warnings(snap.warnings);
     }),
@@ -464,10 +482,10 @@ function moodleView() {
     // 提出済み・回答済みの課題についての通知（「提出期限 …」など）は、一覧から外して下にまとめる
     const active = snap.notices.filter(n => !SubmissionStatus.isDone(n.status));
     const done = snap.notices.filter(n => SubmissionStatus.isDone(n.status));
-    html += card({
+    left += card({
       title: '通知', ic: 'bell', trail: snap.unreadCount > 0 ? `未読 ${snap.unreadCount}` : null,
       body: (active.length ? active.slice(0, 10).map(row).join('') : statusMsg('info', '提出が必要な課題の通知はありません。'))
-        + (done.length ? `<details><summary>提出済み・回答済みの課題の通知（${done.length}件）</summary><div class="stack">${done.map(row).join('')}</div></details>` : ''),
+        + (done.length ? fold('提出済み・回答済みの課題の通知', `提出済み・回答済みの課題の通知（${done.length}件）`, `${done.map(row).join('')}`) : ''),
     });
   }
   // もう受けていないコースは「非表示」で一覧から外せる（下の「非表示にしたコース」から戻せる）
@@ -481,7 +499,7 @@ function moodleView() {
     + (hidden ? btn(icon('eye') + '戻す', 'showCourse', { id: co.id })
       : `<button class="hidebtn" data-act="hideCourse" data-id="${co.id}" title="このコースを一覧から外す（あとで戻せます）">${icon('eyeOff')}<span>非表示</span></button>`)
     + '</div>';
-  html += card({
+  right += card({
     title: 'コース（教材）', ic: 'books',
     body: stateContent(S.moodle, 'moodle', s => {
       if (!s.courses.length) return statusMsg('info', '受講中のコースはありません。');
@@ -489,20 +507,20 @@ function moodleView() {
       const hidden = s.courses.filter(co => hiddenIDs.has(co.id));
       let h = shown.length ? shown.map(co => courseRow(co, false)).join('')
         : statusMsg('info', 'すべてのコースを非表示にしています。下の「非表示にしたコース」から戻せます。');
-      if (hidden.length) h += `<details><summary>非表示にしたコース（${hidden.length}件）</summary><div class="stack">${hidden.map(co => courseRow(co, true)).join('')}</div></details>`;
+      if (hidden.length) h += fold('非表示にしたコース', `非表示にしたコース（${hidden.length}件）`, `${hidden.map(co => courseRow(co, true)).join('')}`);
       else h += '<div class="small">もう受けていないコースは、右の「非表示」で一覧から外せます（あとで戻せます）。</div>';
       return h;
     }),
   });
   const base = String(c.moodleBaseURL).replace(/\/+$/, '');
-  html += card({
+  right += card({
     title: 'Moodleのページ', ic: 'compass',
     body: linkRow('ダッシュボード', 'grid', 'openMoodle', { url: base + '/my/' })
       + linkRow('マイコース', 'books', 'openMoodle', { url: base + '/my/courses.php' })
       + linkRow('今後の予定（カレンダー）', 'calendar', 'openMoodle', { url: base + '/calendar/view.php?view=upcoming' })
       + linkRow('通知一覧', 'bell', 'openMoodle', { url: base + '/message/output/popup/notifications.php' }),
   });
-  return html;
+  return html + columns(left, right);
 }
 
 // MARK: - Campus Square
@@ -510,7 +528,8 @@ function moodleView() {
 function campusView() {
   const cs = S.config.campusSquare;
   let html = pageTitle('Campus Square', '時間割・休講・お知らせ') + sampleBanner();
-  html += card({
+  let left = '', right = '';
+  left += card({
     title: '時間割', ic: 'table',
     body: stateContent(S.campus, 'campus', snap => {
       let h;
@@ -530,7 +549,7 @@ function campusView() {
   if (ChangeList.is(t) && t.rows.length) {
     // 一覧形式で読んだ休講・補講・教室変更：日付ごとの1回だけの変更だと分かるように書く
     const kindColor = k => (k === '休講' ? 'alert' : k === '補講' ? 'accent' : 'warn');
-    html += card({
+    left += card({
       title: '休講・補講・教室変更', ic: 'bubble', tinted: true,
       body: `<div class="small">${esc(ChangeList.note)}</div>`
         + t.rows.slice(0, 30).map(([date, period, code, course, kind, room]) => `<div class="tablerow${kind === '休講' ? ' important' : ''}">`
@@ -539,7 +558,7 @@ function campusView() {
           + `<div class="small">${esc(ChangeList.detail(kind, room))}</div></div>`).join(''),
     });
   } else if (t && t.rows.length) {
-    html += card({
+    left += card({
       title: t.title || '休講・補講', ic: 'bubble', tinted: true,
       body: t.rows.slice(0, 30).map(row => `<div class="tablerow${Importance.is(row.join(' ')) ? ' important' : ''}">`
         + row.map((v, i) => (v ? `<div><span class="k">${esc(t.header[i] ?? '')}</span><span>${esc(v)}</span></div>` : '')).join('') + '</div>').join(''),
@@ -547,7 +566,7 @@ function campusView() {
   }
   for (const p of S.campus.value?.portlets ?? []) {
     const open = V.portletOpen.has(p.title);
-    html += card({
+    right += card({
       title: p.title, ic: 'megaphone', tinted: p.lines.some(Importance.is),
       body: p.lines.slice(0, open ? 40 : 6).map(l => noticeLine(l)).join('')
         + `<div class="row">${p.lines.length > 6 ? btn(open ? '閉じる' : `もっと見る（${p.lines.length}行）`, 'portlet', { t: p.title }) : ''}`
@@ -555,7 +574,7 @@ function campusView() {
     });
   }
   const att = validURL(cs.attendance);
-  html += card({
+  right += card({
     title: 'Campus Squareのページ', ic: 'compass',
     body: linkRow('ポータル（トップ）', 'home', 'openCampus', { url: cs.portal })
       + linkRow('時間割・履修', 'table', 'openCampus', { url: cs.timetable })
@@ -564,7 +583,7 @@ function campusView() {
       + linkRow('シラバス', 'textbook', 'openCampus', { url: cs.syllabus })
       + linkRow('出席キーワード登録', 'check', 'openCampus', { url: cs.attendance }, att?.hostname),
   });
-  return html;
+  return html + columns(left, right);
 }
 
 // MARK: - メール（AI を使えるときだけ）
@@ -579,7 +598,7 @@ function mailView() {
     title: 'Gmailとの連携', ic: 'envBadge',
     body: statusMsg('notConfigured', S.mail.message ?? '')
       + '<div class="small">大学メールは Google Workspace（Gmail）です。Google公式のログイン（ブラウザ）で読み取り専用の許可を出すと、メールを取得し、AI が内容ごとに整理します。</div>'
-      + `<div class="row">${btn('設定を開く', 'go', { s: 'settings' }, 'primary')}${btn('Gmailを開く', 'openExternal', { url: S.config.mail.webURL })}</div>`,
+      + `<div class="row">${btn('設定を開く', 'go', { s: 'settings', tab: 'ai' }, 'primary')}${btn('Gmailを開く', 'openExternal', { url: S.config.mail.webURL })}</div>`,
   });
   if (S.mail.state === 'notConfigured') return html + guide;
   html += stateContent(S.mail, null, snap => {
@@ -600,14 +619,14 @@ function mailView() {
       title: 'メールで見つけたやること', ic: 'checklist', trail: `${mailTodos.length}件`,
       body: mailTodos.length ? mailTodos.map(t => todoRow(t)).join('') : statusMsg('info', 'メールで見つけたやることはありません。'),
     });
+    const left = h;
     const items = snap.messages.filter(m => (!V.mailFilter || m.ai?.category === V.mailFilter) && (!V.schoolOnly || m.isFromSchool || m.ai?.category === 'moodle'));
-    h += card({
+    return columns(left, card({
       title: V.mailFilter ? MailCategory.label(V.mailFilter) : 'メール一覧', ic: V.mailFilter ? MailCategory.icon(V.mailFilter) : 'tray', trail: `${items.length}通`,
       body: toggle('大学・Moodleからのメールだけ', 'schoolOnly', { view: true })
         + (items.length ? items.slice(0, 80).map(mailRow).join('') : statusMsg('info', '該当するメールはありません。'))
         + `<div class="tiny">検索条件：${esc(S.config.mail.searchQuery)}</div>`,
-    });
-    return h;
+    }));
   });
   return html;
 }
@@ -640,14 +659,14 @@ function credentialEditor(service, title) {
 
 function settingsView() {
   const pr = S.prefs;
-  let html = pageTitle('設定', 'ログイン情報・URL・表示');
-  html += card({
+  let html = pageTitle('設定', 'ログイン・表示・AI・アプリ');
+  const guide = card({
     title: '使い方の案内', ic: 'compass',
     body: `<div class="small">はじめて使うときの案内（押しながら使い方を覚えられます）を、もう一度見られます。新しい版が出たときは、増えた機能を紹介します。</div>`
       + toggle('新しい版で増えた機能を紹介する', 'showWhatsNew')
       + `<div class="row">${btn(icon('compass') + '使い方の案内をもう一度見る', 'tourStart', {}, 'primary')}</div>`,
   });
-  html += card({
+  const login = card({
     title: 'ログイン情報', ic: 'userKey', tour: 'login',
     body: credentialEditor('moodle', pr.sameCredentials ? 'Moodle / Campus Square 共通' : 'Moodle')
       + toggle('Campus Squareも同じID・パスワードを使う', 'sameCredentials')
@@ -656,12 +675,12 @@ function settingsView() {
       + `使うのは、設定した大学の公式ログインページ（${esc(S.config.trustedDomain)}）の入力欄に入れるときだけです。</div>`
       + (S.encryptionAvailable ? '' : statusMsg('error', 'このPCでは暗号化した保存が使えないため、ID・パスワードを保存できません。')),
   });
-  html += card({
+  const behave = card({
     title: 'ログインの動き', ic: 'wand',
     body: toggle('自動でログインする', 'autoLogin') + toggle('大学のページに鈴テーマの配色を重ねる', 'themeOfficialPages')
       + `<div class="row">${btn('ログイン状態を消去（ログアウト）', 'clearSessions', {}, 'danger')}</div>`,
   });
-  html += card({
+  const urls = card({
     title: '大学・URL', ic: 'building',
     body: field('大学名', 'universityName', { isURL: false }) + field('大学のドメイン（自動入力・アプリ内表示を許可）', 'trustedDomain', { isURL: false })
       + field('Moodle', 'moodleBaseURL') + field('Campus Square ログイン', 'campusSquare.login') + field('Campus Square ポータル', 'campusSquare.portal')
@@ -671,28 +690,30 @@ function settingsView() {
       + `<div class="row">${btn('URLを初期値に戻す', 'resetConfig')}</div>`,
   });
   const sel = (key, opts) => `<select class="input" data-pref-num="${key}">${opts.map(([v, l]) => `<option value="${v}" ${pr[key] === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
-  html += card({
+  const home = card({
     title: 'ホームに表示するもの', ic: 'grid',
     body: toggle('今日のタスク（AI）', 'showToday') + toggle('今日の授業', 'showTodayClasses') + toggle('出席登録', 'showAttendance') + toggle('課題・締切', 'showDeadlines') + toggle('お知らせ', 'showNotices') + toggle('大学メール（AI）', 'showMail')
       + `<div class="row"><span style="flex:1">締切の表示期間</span>${sel('deadlineWindowDays', [[7, '7日'], [14, '14日'], [30, '30日']])}</div>`,
   });
-  html += card({
+  const notify = card({
     title: '通知', ic: 'bell',
     body: toggle('締切の通知', 'notificationsEnabled')
       + `<div class="row"><span style="flex:1">通知のタイミング</span>${sel('notifyHoursBefore', [[1, '1時間前'], [3, '3時間前'], [12, '12時間前'], [24, '24時間前'], [48, '48時間前']])}</div>`
       + `<div class="small">通知はキャンパスハブを起動している間だけ届きます（Windowsの通知センターに出ます）。</div><div class="row">${btn('通知を試す', 'testNotification')}</div>`,
   });
-  html += aiCard();
-  html += gmailSettings();
-  html += apiCard();
-  html += card({ title: 'その他', ic: 'masks', body: toggle('起動の演出を出す', 'showIntro') + toggle('サンプルデータで表示を確認する', 'useSampleData') });
-  html += card({
+  const other = card({ title: 'その他', ic: 'masks', body: toggle('起動の演出を出す', 'showIntro') + toggle('サンプルデータで表示を確認する', 'useSampleData') });
+  const appInfo = card({
     title: 'アプリ', ic: 'sparkles',
     body: `<div class="row"><span style="flex:1">バージョン ${esc(S.appVersion ?? '')}</span>${btn(icon('refresh') + 'アップデートを確認', 'checkUpdate')}</div>`
       + '<div class="small">新しいバージョンが出ると自動でダウンロードし、画面の上に「再起動して更新」が出ます。押さずに終了しても、次に起動したときには更新されています。</div>',
   });
-  html += diagnosticsCard();
-  return html;
+  html += `<div class="seg full">${SETTINGS_TABS.map(([k, t]) => `<button class="${V.settingsTab === k ? 'on' : ''}" data-act="settingsTab" data-k="${k}" aria-pressed="${V.settingsTab === k}">${t}</button>`).join('')}</div>`;
+  switch (V.settingsTab) {
+    case 'display': return html + home + notify + other;
+    case 'ai': return html + aiCard() + gmailSettings();
+    case 'app': return html + appInfo + urls + apiCard() + diagnosticsCard();
+    default: return html + login + behave + guide;
+  }
 }
 
 /** AI に聞く（main/assist.js・lisorizon-winX） */
@@ -825,7 +846,7 @@ function browserPane(service) {
     + (S.prefs.aiEnabled ? `<button data-act="aiAskPage" title="このページの問題を AI に聞く">${icon('sparkles')}</button>` : '')
     + `<button data-act="bnav" data-cmd="fill" title="保存したID・パスワードでログイン">${icon('key')}</button>`
     + `<button data-act="bmenu" title="その他">${icon('more')}</button></div>`
-    + (b.message ? `<div class="bmsg">${icon('sparkles')}<span>${esc(b.message)}</span><button data-act="bnav" data-cmd="dismiss">${icon('x')}</button></div>` : '')
+    + (b.message ? `<div class="bmsg">${icon('sparkles')}<span>${esc(b.message)}</span><button data-act="bnav" data-cmd="dismiss" title="閉じる" aria-label="知らせを閉じる">${icon('x')}</button></div>` : '')
     + '<div class="bview" id="bview"></div></div>';
 }
 
@@ -843,7 +864,7 @@ function sidebar() {
     + `<div class="name"><b>キャンパスハブ</b><small>${esc(S.isRefreshing ? '読み込み中…' : S.config.universityName)}</small></div>`
     + '<div class="nav">' + SECTIONS.map(([s, t, ic]) => {
       const n = badge(s);
-      return `<button class="${V.selection === s ? 'on' : ''}" data-act="go" data-s="${s}" title="${t}">${icon(ic)}<span class="label">${t}</span>${n ? `<span class="badge">${n}</span>` : ''}</button>`;
+      return `<button class="${V.selection === s ? 'on' : ''}" data-act="go" data-s="${s}" title="${t}${n ? `（${n}件）` : ''}"${V.selection === s ? ' aria-current="page"' : ''}>${icon(ic)}<span class="label">${t}</span>${n ? `<span class="badge">${n}</span>` : ''}</button>`;
     }).join('')
     + (S.prefs.aiEnabled ? `<button data-act="aiOpen" title="AI に聞く（${esc(S.ai?.shortcut ?? '')}）">${icon('sparkles')}<span class="label">AI に聞く</span></button>` : '')
     + '</div>';
@@ -866,6 +887,8 @@ function renderNow() {
   // 入力中の欄を覚えておき、描き直したあとに戻す
   const active = document.activeElement;
   const keep = active?.dataset?.keep;
+  // キーボードで選んでいたボタンも、描き直したあとに選び直す
+  const act = !keep && active?.dataset?.act ? JSON.stringify(active.dataset) : null;
   const selStart = keep ? active.selectionStart : null, selEnd = keep ? active.selectionEnd : null;
 
   document.getElementById('sidebar').innerHTML = sidebar();
@@ -887,12 +910,13 @@ function renderNow() {
   document.getElementById('update').innerHTML = updateBanner();
   const t = S.toast;
   document.getElementById('toast').innerHTML = t
-    ? `<div class="t"><span class="ic">${icon('sparkles')}</span><span>${esc(t.text)}</span><button data-act="dismissToast">${icon('x')}</button></div>` : '';
+    ? `<div class="t"><span class="ic">${icon('sparkles')}</span><span role="status">${esc(t.text)}</span>${t.undoID ? btn('元に戻す', 'toggleDone', { id: t.undoID }, 'soft') : ''}<button class="x" data-act="dismissToast" title="閉じる" aria-label="知らせを閉じる">${icon('x')}</button></div>` : '';
 
   if (keep) {
     const el = document.querySelector(`[data-keep="${CSS.escape(keep)}"]`);
     if (el) { el.focus(); try { el.setSelectionRange(selStart, selEnd); } catch {} }
   }
+  if (act) [...document.querySelectorAll('[data-act]')].find(b => JSON.stringify(b.dataset) === act)?.focus({ preventScroll: true });
   placeBrowser(browsing ? svc : null);
   Tour.update();
 }
@@ -911,7 +935,7 @@ function placeBrowser(svc) {
 let toastTimer = null;
 function scheduleToastClear() {
   clearTimeout(toastTimer);
-  if (S?.toast) { const id = S.toast.id; toastTimer = setTimeout(() => { if (S.toast?.id === id) hub.act('dismissToast'); }, 5000); }
+  if (S?.toast) { const id = S.toast.id; toastTimer = setTimeout(() => { if (S.toast?.id === id) hub.act('dismissToast'); }, S.toast.undoID ? 8000 : 5000); }
 }
 
 // MARK: - 操作
@@ -936,7 +960,8 @@ function loadCalMonth() { hub.act('loadMonth', V.calMonth.getFullYear(), V.calMo
 
 const actions = {
   refresh: () => hub.act('refresh'),
-  go: d => navigate(d.s, d.mode),
+  go: d => { if (d.tab) V.settingsTab = d.tab; navigate(d.s, d.mode); },
+  settingsTab: d => { V.settingsTab = d.k; document.getElementById('scroll').scrollTop = 0; render(); },
   mode: d => { if (V.selection === 'moodle') V.moodleMode = d.m; else V.campusMode = d.m; render(); },
   browserLogin: d => openInApp(d.s, d.s === 'moodle' ? String(S.config.moodleBaseURL).replace(/\/+$/, '') + '/my/courses.php' : S.config.campusSquare.portal),
   openMoodle: d => {
@@ -968,7 +993,9 @@ const actions = {
   googleGuide: () => { V.googleGuide = true; render(); },
   signInGoogle: () => hub.act('signInGoogle'),
   cancelGoogle: () => hub.act('cancelGoogle'),
-  signOutGoogle: () => hub.act('signOutGoogle'),
+  signOutGoogle: async () => {
+    if (await hub.act('confirm', 'Gmail との連携を解除しますか？（もう一度読むには、Google でログインし直します）', '連携を解除')) hub.act('signOutGoogle');
+  },
   remakeToday: () => hub.act('remakeToday'),
   aiAskTask: d => hub.act('aiAskTask', d.url),
   /** AI の案内から：「AI に聞く」をオンにして、lisorizon-winX とモデルを入れる */
@@ -984,7 +1011,13 @@ const actions = {
   portlet: d => { if (V.portletOpen.has(d.t)) V.portletOpen.delete(d.t); else V.portletOpen.add(d.t); render(); },
   campusDay: d => { V.campusDay = d.d; render(); },
   calSelect: d => { V.calSelected = Number(d.t); render(); },
-  calShift: d => { V.calMonth = new Date(V.calMonth.getFullYear(), V.calMonth.getMonth() + Number(d.n), 1); V.calSelected = V.calMonth.getTime(); loadCalMonth(); render(); },
+  calShift: d => {
+    V.calMonth = new Date(V.calMonth.getFullYear(), V.calMonth.getMonth() + Number(d.n), 1);
+    // 今月に戻ったら今日を、ほかの月なら 1 日を選ぶ
+    V.calSelected = monthKey(V.calMonth) === monthKey(new Date()) ? startOfDay(Date.now()) : V.calMonth.getTime();
+    loadCalMonth();
+    render();
+  },
   calToday: () => { const n = new Date(); V.calMonth = new Date(n.getFullYear(), n.getMonth(), 1); V.calSelected = startOfDay(n); loadCalMonth(); render(); },
   saveCred: async d => {
     const u = V.inputs[`cred:${d.s}:u`], p = V.inputs[`cred:${d.s}:p`];
@@ -994,7 +1027,9 @@ const actions = {
     if (!err) { delete V.inputs[`cred:${d.s}:u`]; delete V.inputs[`cred:${d.s}:p`]; }
     render();
   },
-  delCred: d => hub.act('deleteCredentials', d.s),
+  delCred: async d => {
+    if (await hub.act('confirm', '保存したID・パスワードを削除しますか？（自動ログインができなくなります）', '削除する')) hub.act('deleteCredentials', d.s);
+  },
   clearSessions: async () => {
     if (await hub.act('confirm', 'Moodle・Campus Squareのログイン状態を消去しますか？（保存したID・パスワードは残ります）', '消去する')) hub.act('clearSessions');
   },
@@ -1057,6 +1092,12 @@ document.addEventListener('click', e => {
   const fn = actions[el.dataset.act];
   if (fn) fn(el.dataset, el);
 });
+
+// 折りたたみの開け閉めを覚える（toggle は親へ伝わらないので、捕まえる側で聞く）
+document.addEventListener('toggle', e => {
+  const k = e.target.dataset?.fold;
+  if (k && e.target.isConnected) V.folds[e.target.open ? 'add' : 'delete'](k);
+}, true);
 
 const configTimers = {};
 document.addEventListener('input', e => {

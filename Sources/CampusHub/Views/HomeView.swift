@@ -6,31 +6,36 @@ struct HomeView: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                hero
-                SampleBanner()
-                // AI を使う人向け：今日のタスク（AI が無いときは、入れてもらう案内）
-                if store.prefs.showToday {
-                    if store.smart.ready { TodayCard() } else { AIInviteCard(what: "今日のタスク・メールの整理") }
-                }
+        PageScroll(vertical: 22) {
+            hero
+            SampleBanner()
+            Columns {
+                // AI を使う人向け：今日のタスク（AI が無い人への案内は、いちばん下に置く）
+                if store.prefs.showToday && store.smart.ready { TodayCard() }
                 // 出席登録：今日の授業があるとき（授業一覧を読んだあとは、その結果があるとき）
-                if store.prefs.showAttendance && (hasClassToday || !store.attendance.rows.isEmpty || store.attendance.status == .loading) {
-                    AttendanceCard()
-                }
+                if showsAttendance { AttendanceCard() }
                 if store.prefs.showTodayClasses { todayClasses }
-                if store.prefs.showDeadlines { todo }
+                if leftIsEmpty && store.prefs.showDeadlines { todo }
+            } right: {
+                if !leftIsEmpty && store.prefs.showDeadlines { todo }
                 if store.prefs.showNotices { notices }
                 if store.prefs.showMail && store.smart.ready { mailCard }
-                if let updated = store.lastUpdated {
-                    Text("最終更新 " + updated.formatted(.dateTime.hour().minute().locale(jaLocale)))
-                        .font(.caption).foregroundStyle(p.subtle).frame(maxWidth: .infinity)
-                }
+                if store.prefs.showToday && !store.smart.ready { AIInviteCard(what: "今日のタスク・メールの整理") }
             }
-            .frame(maxWidth: 600, alignment: .leading)
-            .padding(.horizontal, 16).padding(.vertical, 22)
-            .frame(maxWidth: .infinity)
+            if let updated = store.lastUpdated {
+                Text("最終更新 " + updated.formatted(.dateTime.hour().minute().locale(jaLocale)))
+                    .font(.caption).foregroundStyle(p.subtle).frame(maxWidth: .infinity)
+            }
         }
+    }
+
+    private var showsAttendance: Bool {
+        store.prefs.showAttendance && (hasClassToday || !store.attendance.rows.isEmpty || store.attendance.status == .loading)
+    }
+
+    /// 左の列に出すものが無いとき（広い窓で左だけ空くのを防ぐため、「やること」を左へ移す）
+    private var leftIsEmpty: Bool {
+        !(store.prefs.showToday && store.smart.ready) && !showsAttendance && !store.prefs.showTodayClasses
     }
 
     private var hasClassToday: Bool {
@@ -115,7 +120,7 @@ struct HomeView: View {
             switch store.smart.mailView {
             case .loading: StatusMessage(kind: .loading, message: "メールから読み込み中…")
             case .failed(let m): StatusMessage(kind: .error, message: m, retry: true)
-            case .notConfigured(let m): StatusMessage(kind: .notConfigured, message: m, settings: true)
+            case .notConfigured(let m): StatusMessage(kind: .notConfigured, message: m, settings: true, settingsTab: .ai)
             case .loaded(let snap):
                 let school = snap.messages.filter { $0.isFromSchool && ($0.unread || [.action, .classChange].contains($0.ai?.category)) }
                 if school.isEmpty {
@@ -140,7 +145,7 @@ struct HomeView: View {
             if let m = store.moodle.value, !activeNotices.isEmpty {
                 HStack {
                     Text("Moodleの通知").font(.system(.subheadline, design: .rounded).weight(.semibold)).foregroundStyle(p.ink)
-                    if m.unreadCount > 0 { Chip(text: "未読 \(m.unreadCount)", color: p.blush) }
+                    if m.unreadCount > 0 { Chip(text: "未読 \(m.unreadCount)", color: p.accent) }
                 }
                 ForEach(activeNotices.prefix(3)) { n in
                     Button { store.openInApp(n.url ?? store.config.moodleNotifications, service: .moodle) } label: {

@@ -29,6 +29,20 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
 
 enum ViewMode: Hashable { case summary, browser }
 
+/// 設定の中の見出し（Windows 版 app.js の SETTINGS_TABS と同じ）
+enum SettingsTab: String, CaseIterable, Identifiable {
+    case login, display, ai, app
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .login: "ログイン"
+        case .display: "表示・通知"
+        case .ai: "AI・メール"
+        case .app: "アプリ・詳細"
+        }
+    }
+}
+
 /// 診断ログ（ID・パスワード・ページ内容は記録しない）
 struct DiagEntry: Identifiable, Sendable {
     let id = UUID()
@@ -44,6 +58,9 @@ final class AppStore {
     var selection: AppSection = .home
     var moodleMode: ViewMode = .summary
     var campusMode: ViewMode = .summary
+    var settingsTab: SettingsTab = .login
+
+    func openSettings(_ tab: SettingsTab) { settingsTab = tab; selection = .settings }
 
     var config: UniversityConfig { didSet { save(config, key: Self.configKey) } }
     var prefs: AppPreferences {
@@ -69,7 +86,9 @@ final class AppStore {
     var introVisible = false
     var lastUpdated: Date?
     var isRefreshing = false
-    var toast: String?
+    var toast: String? { didSet { undoDoneID = nil } }
+    /// 「完了にしました」の知らせから元に戻せる、やることの ID
+    private(set) var undoDoneID: String?
     var diagnostics: [DiagEntry] = []
     private(set) var savedUsername: [PortalService: String] = [:]
     /// Campus Square のメニュー（表示名, _flowId）
@@ -266,6 +285,8 @@ final class AppStore {
         smart.scheduleToday()
         // 「完了」にした締切は通知しない（戻したらまた通知する）
         if prefs.notificationsEnabled { Task { await updateNotifications() } }
+        // 押しまちがえても、すぐ戻せるようにする
+        if doneMarks[id] != nil { toast = "完了にしました"; undoDoneID = id } else if undoDoneID == id { toast = nil }
     }
 
     /// 先生が使い回した活動の「完了」を外す。前の版の「完了」は、はじめの 1 回だけ引き継ぎの決まりで入れ直す

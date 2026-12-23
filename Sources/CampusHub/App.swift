@@ -102,9 +102,8 @@ struct RootView: View {
     private var main: some View {
         GeometryReader { geo in
             HStack(spacing: 0) {
-                Sidebar(compact: geo.size.width < 720)
+                Sidebar(compact: geo.size.width < 720).zIndex(1)
                 ZStack(alignment: .bottom) {
-                    DreamyBackground(skyPaused: store.introVisible)
                     // 更新の知らせは、ページの上に並べる（重ねると、スクロールした中身が知らせの下にもぐって隠れる）
                     VStack(spacing: 0) {
                         if store.updater.showsBanner { UpdateBanner().padding(.horizontal, 16).padding(.top, 30) }
@@ -120,8 +119,14 @@ struct RootView: View {
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     }
-                    if let t = store.toast { Toast(text: t) { store.toast = nil } }
+                    if let t = store.toast {
+                        Toast(text: t, undo: store.undoDoneID.map { id in { store.toggleDone(id) } }) { store.toast = nil }
+                            .id(t + (store.undoDoneID ?? ""))
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // 飾りの玉は 420 の幅がある。重ねて並べると狭い窓でページまで広がって右が切れるので、背景に置く
+                .background { DreamyBackground(skyPaused: store.introVisible) }
             }
         }
     }
@@ -184,11 +189,11 @@ struct Sidebar: View {
                         HStack(spacing: 10) {
                             Image(systemName: s.icon).frame(width: 20)
                             if !compact {
-                                Text(s.title)
-                                Spacer()
+                                Text(s.title).lineLimit(1).minimumScaleFactor(0.85)
+                                Spacer(minLength: 0)
                                 if let n = badge(for: s) {
-                                    Text("\(n)").font(.caption2.bold()).foregroundStyle(.white)
-                                        .padding(.horizontal, 7).padding(.vertical, 2).background(p.blush, in: Capsule())
+                                    Text("\(n)").font(.caption2.bold()).foregroundStyle(p.card)
+                                        .padding(.horizontal, 7).padding(.vertical, 2).background(p.alert, in: Capsule())
                                 }
                             }
                         }
@@ -196,10 +201,16 @@ struct Sidebar: View {
                         .padding(.horizontal, compact ? 10 : 14).padding(.vertical, 9)
                         .foregroundStyle(store.selection == s ? p.accent : p.ink.opacity(0.8))
                         .background(store.selection == s ? p.tint : .clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(alignment: .topTrailing) {
+                            // 絵だけの幅でも、知らせがあることは分かるようにする
+                            if compact && badge(for: s) != nil { Circle().fill(p.alert).frame(width: 8, height: 8).padding(6) }
+                        }
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help(s.title)
+                    .help(badge(for: s).map { "\(s.title)（\($0)件）" } ?? s.title)
+                    .accessibilityLabel(badge(for: s).map { "\(s.title)、\($0)件" } ?? s.title)
+                    .accessibilityAddTraits(store.selection == s ? .isSelected : [])
                     .tourAnchor("nav:\(s.rawValue)")
                 }
             }
@@ -217,6 +228,7 @@ struct Sidebar: View {
                 }
                 .buttonStyle(.plain)
                 .help("AI に聞く（\(Assist.shortcutLabel)）")
+                .accessibilityLabel("AI に聞く")
                 .tourAnchor("ai")
                 .padding(.horizontal, compact ? 8 : 12)
             }
@@ -225,6 +237,7 @@ struct Sidebar: View {
         .frame(width: compact ? 64 : 220)
         .background(
             LinearGradient(colors: [p.card, p.tint.opacity(0.6)], startPoint: .top, endPoint: .bottom)
+                .background(p.background)
                 .overlay(alignment: .trailing) { Rectangle().fill(p.line).frame(width: 1) }
                 .ignoresSafeArea()
         )
@@ -250,18 +263,21 @@ struct Sidebar: View {
 struct Toast: View {
     @Environment(\.palette) private var p
     var text: String
+    var undo: (() -> Void)? = nil
     var close: () -> Void
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "sparkles").foregroundStyle(p.accent)
             Text(text).font(.system(.callout, design: .rounded))
-            Button { close() } label: { Image(systemName: "xmark").font(.caption) }.buttonStyle(.plain).foregroundStyle(p.subtle)
+            if let undo { Button("元に戻す", action: undo).buttonStyle(SoftButtonStyle()) }
+            Button { close() } label: { Image(systemName: "xmark").font(.caption).padding(4).contentShape(Rectangle()) }
+                .buttonStyle(.plain).foregroundStyle(p.subtle).accessibilityLabel("知らせを閉じる")
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
         .background(p.card, in: Capsule())
         .overlay(Capsule().stroke(p.line))
         .shadow(color: p.accent.opacity(0.15), radius: 12, y: 4)
         .padding(.bottom, 18)
-        .task(id: text) { try? await Task.sleep(for: .seconds(5)); close() }
+        .task { try? await Task.sleep(for: .seconds(undo == nil ? 5 : 8)); if !Task.isCancelled { close() } }
     }
 }

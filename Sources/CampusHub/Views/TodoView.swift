@@ -29,7 +29,7 @@ struct TodoCard: View {
                         .font(.caption).foregroundStyle(p.subtle)
                 }.buttonStyle(.plain)
             }
-            Toggle("完了にしたものも表示", isOn: $showDone).toggleStyle(.switch).tint(p.accent).font(.caption)
+            Toggle("完了にしたものも表示", isOn: $showDone).toggleStyle(SwitchRowStyle()).tint(p.accent).font(.caption)
         }
     }
 }
@@ -56,9 +56,10 @@ struct TodoRow: View {
                     .help("今日の優先順位 \(rank)")
             }
             Button { withAnimation { store.toggleDone(item.id) } } label: {
-                Image(systemName: done ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(done ? .green : color)
+                Image(systemName: done ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(done ? p.ok : color)
             }
             .buttonStyle(.plain).help(done ? "未完了に戻す" : "完了にする")
+            .accessibilityLabel("\(item.title)を\(done ? "未完了に戻す" : "完了にする")")
             Button(action: open) {
                 VStack(alignment: .leading, spacing: 3) {
                     if let pr {

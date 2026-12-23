@@ -146,6 +146,7 @@ final class TourModel {
         guard let st = step else { return }
         // section はその手順の前提の画面（until の手順でも、押す場所が見えるように先に移る）
         if let s = st.section, store.selection != s { store.selection = s }
+        if st.target == "login" { store.settingsTab = .login }
         if let m = st.mode {
             if st.section == .moodle { store.moodleMode = m } else if st.section == .campusSquare { store.campusMode = m }
         }

@@ -3,27 +3,29 @@ import WebKit
 
 let jaLocale = Locale(identifier: "ja_JP")
 
-/// スマートフォン幅を基準にした縦1列のページ
+/// 見出しと「更新」のあるページ。中身を Columns で並べると、広い窓では 2 列になる
 struct Page<Content: View>: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.palette) private var p
     var title: String
     var subtitle: String?
+    var allowsTwo = true
     @ViewBuilder var content: Content
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .top) {
-                    PageTitle(title: title, subtitle: subtitle)
-                    Spacer()
+        PageScroll(allowsTwo: allowsTwo) {
+            HStack(alignment: .top) {
+                PageTitle(title: title, subtitle: subtitle)
+                Spacer()
+                VStack(alignment: .trailing, spacing: 4) {
                     RefreshButton()
+                    if let t = store.lastUpdated {
+                        Text("最終更新 " + t.formatted(.dateTime.hour().minute().locale(jaLocale))).font(.caption).foregroundStyle(p.subtle)
+                    }
                 }
-                content
             }
-            .frame(maxWidth: 600, alignment: .leading)
-            .padding(.horizontal, 16).padding(.vertical, 26)
-            .frame(maxWidth: .infinity)
+            content
         }
-        .scrollContentBackground(.hidden)
     }
 }
 
@@ -52,6 +54,7 @@ struct StatusMessage: View {
     var message: String
     var retry: Bool = false
     var settings: Bool = false
+    var settingsTab: SettingsTab = .login
     var loginService: PortalService?
 
     var body: some View {
@@ -69,7 +72,7 @@ struct StatusMessage: View {
                 if retry || settings || loginService != nil {
                     HStack(spacing: 8) {
                         if retry { Button("再試行") { Task { await store.refresh() } }.buttonStyle(SoftButtonStyle()) }
-                        if settings { Button("設定を開く") { store.selection = .settings }.buttonStyle(SoftButtonStyle()) }
+                        if settings { Button("設定を開く") { store.openSettings(settingsTab) }.buttonStyle(SoftButtonStyle()) }
                         if let s = loginService {
                             Button("ブラウザでログイン") { store.openInApp(store.config.startURL(for: s), service: s) }.buttonStyle(SoftButtonStyle())
                         }
@@ -152,7 +155,7 @@ struct DeadlineRow: View {
     @ViewBuilder private var row: some View {
         let u = deadline.status.isDone ? .normal : deadline.urgency()
         let base: Color = switch u { case .overdue, .urgent: p.alert; case .soon: p.warn; case .normal: p.accent2 }
-        let color: Color = deadline.status.isDone ? .green : base
+        let color: Color = deadline.status.isDone ? p.ok : base
         Button(action: action) {
             HStack(alignment: .top, spacing: 10) {
                 Capsule().fill(color).frame(width: 4)
@@ -170,7 +173,7 @@ struct DeadlineRow: View {
                 Spacer()
                 if let label = deadline.status.label {
                     Chip(text: label, symbol: deadline.status.isDone ? "checkmark.circle.fill" : deadline.status == .notOpenYet ? "clock" : "questionmark.circle",
-                         color: deadline.status.isDone ? .green : deadline.status == .notOpenYet ? p.subtle : p.warn)
+                         color: deadline.status.isDone ? p.ok : deadline.status == .notOpenYet ? p.subtle : p.warn)
                 } else {
                     Chip(text: remainingText(deadline.due), color: u == .normal ? p.accent : color)
                 }
@@ -191,7 +194,7 @@ struct FormRow: View {
         let done = form.status.isDone
         Button(action: action) {
             HStack(alignment: .top, spacing: 10) {
-                Capsule().fill(done ? Color.green : p.accent2).frame(width: 4)
+                Capsule().fill(done ? p.ok : p.accent2).frame(width: 4)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(form.title).font(.system(.body, design: .rounded)).foregroundStyle(p.ink).multilineTextAlignment(.leading)
                     if let course = form.course, !course.isEmpty {
@@ -202,7 +205,7 @@ struct FormRow: View {
                 }
                 Spacer()
                 Chip(text: form.status.label ?? "フォーム", symbol: done ? "checkmark.circle.fill" : "questionmark.circle",
-                     color: done ? .green : p.warn)
+                     color: done ? p.ok : p.warn)
             }
             .contentShape(Rectangle())
         }
@@ -338,10 +341,13 @@ struct BrowserPane: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Button { controller.webView.goBack() } label: { Image(systemName: "chevron.left") }.disabled(!controller.canGoBack)
+                    .help("戻る").accessibilityLabel("戻る")
                 Button { controller.webView.goForward() } label: { Image(systemName: "chevron.right") }.disabled(!controller.canGoForward)
+                    .help("進む").accessibilityLabel("進む")
                 Button { controller.webView.reload() } label: { Image(systemName: "arrow.clockwise") }
+                    .help("再読み込み").accessibilityLabel("再読み込み")
                 Button { controller.load(store.config.startURL(for: controller.service) ?? URL(string: "about:blank")!) } label: { Image(systemName: "house") }
-                    .help("トップへ")
+                    .help("トップへ").accessibilityLabel("トップへ")
                 VStack(alignment: .leading, spacing: 0) {
                     Text(controller.title.isEmpty ? controller.service.label : controller.title)
                         .font(.system(.callout, design: .rounded).weight(.semibold)).lineLimit(1)
@@ -353,9 +359,10 @@ struct BrowserPane: View {
                 if store.prefs.aiEnabled {
                     Button { store.assist.askPage(browser: controller) } label: { Image(systemName: "sparkles") }
                         .help("このページの問題を AI に聞く（選んだ部分があれば、そこだけ）")
+                        .accessibilityLabel("このページの問題を AI に聞く")
                 }
                 Button { Task { await controller.fillCredentialsNow() } } label: { Image(systemName: "key.fill") }
-                    .help("保存したID・パスワードでログイン")
+                    .help("保存したID・パスワードでログイン").accessibilityLabel("保存したID・パスワードでログイン")
                 Menu {
                     if controller.service == .campus, let url = controller.currentURL {
                         Button("このページを「時間割」に設定") { setCampus(\.timetable, url) }
@@ -369,7 +376,7 @@ struct BrowserPane: View {
                         NSPasteboard.general.setString(controller.currentURL?.absoluteString ?? "", forType: .string)
                     }
                 } label: { Image(systemName: "ellipsis.circle") }
-                .menuStyle(.borderlessButton).fixedSize()
+                .menuStyle(.borderlessButton).fixedSize().help("その他").accessibilityLabel("その他")
             }
             .buttonStyle(.borderless)
             .padding(.horizontal, 12).padding(.vertical, 8)
@@ -381,7 +388,7 @@ struct BrowserPane: View {
                     Image(systemName: "sparkles").foregroundStyle(p.accent)
                     Text(msg).font(.system(.caption, design: .rounded))
                     Spacer()
-                    Button { controller.message = nil } label: { Image(systemName: "xmark").font(.caption) }.buttonStyle(.plain)
+                    Button { controller.message = nil } label: { Image(systemName: "xmark").font(.caption) }.buttonStyle(.plain).accessibilityLabel("知らせを閉じる")
                 }
                 .padding(.horizontal, 12).padding(.vertical, 6)
                 .background(p.tint)
@@ -408,7 +415,7 @@ struct BrowserPane: View {
 struct ModeSwitch: View {
     @Binding var mode: ViewMode
     var body: some View {
-        Picker("", selection: $mode) {
+        Picker("表示の切り替え", selection: $mode) {
             Label("まとめ", systemImage: "sparkles.rectangle.stack").tag(ViewMode.summary)
             Label("ブラウザ", systemImage: "globe").tag(ViewMode.browser)
         }

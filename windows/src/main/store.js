@@ -161,8 +161,9 @@ class AppStore {
     };
   }
 
-  setToast(t) {
-    this.toast = t ? { text: t, id: Date.now() } : null;
+  /** undoID：「完了にしました」の知らせから元に戻せる、やることの ID */
+  setToast(t, undoID = null) {
+    this.toast = t ? { text: t, id: Date.now(), undoID } : null;
     this.emit();
   }
 
@@ -388,6 +389,9 @@ class AppStore {
     if (this.doneMarks.has(id)) this.doneMarks.delete(id);
     else this.doneMarks.set(id, FormMatch.infoOf(this.moodle.value).get(id) ?? { title: '', due: null });
     this.save();
+    // 押しまちがえても、すぐ戻せるようにする
+    if (this.doneMarks.has(id)) this.setToast('完了にしました', id);
+    else if (this.toast?.undoID === id) this.setToast(null);
     this.emit();
     this.smart?.scheduleToday();
   }

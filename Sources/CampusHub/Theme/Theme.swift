@@ -5,15 +5,16 @@ import SwiftUI
 
 struct Palette: Equatable, Sendable {
     var background: Color, card: Color, tint: Color, accent: Color, accent2: Color, ink: Color, subtle: Color, blush: Color, line: Color
+    /// 締切・休講など「目立たせる」色／注意／済み。昼は白い面で小さな字が読める濃さにする（Windows 版 style.css と同じ値）
+    var alert: Color, warn: Color, ok: Color
 
     static let day = Palette(hex: ["background": "#F6F8FF", "card": "#FFFFFF", "tint": "#E8EEFF", "accent": "#5B7FE0", "accent2": "#8FA8F0",
-                                   "ink": "#2B3A6E", "subtle": "#7A86B0", "blush": "#F6B9C9", "line": "#DCE4FA"])
+                                   "ink": "#2B3A6E", "subtle": "#626E9C", "blush": "#F6B9C9", "line": "#DCE4FA",
+                                   "alert": "#CF3F60", "warn": "#A8610F", "ok": "#1E8540"])
     static let night = Palette(hex: ["background": "#0F1530", "card": "#18204A", "tint": "#222C5C", "accent": "#8FB0FF", "accent2": "#6C86E8",
-                                     "ink": "#EAF0FF", "subtle": "#9AA6D6", "blush": "#F2A7BE", "line": "#2C3770"])
+                                     "ink": "#EAF0FF", "subtle": "#9AA6D6", "blush": "#F2A7BE", "line": "#2C3770",
+                                     "alert": "#F27E98", "warn": "#F0A050", "ok": "#5CCB7C"])
 
-    /// 締切・休講など「目立たせる」色
-    var alert: Color { Color(hex: "#E5607E")! }
-    var warn: Color { Color(hex: "#F0A050")! }
     /// カレンダーの「予定」（授業の水色と見分けるため）
     var mint: Color { Color(hex: "#5FC9B0")! }
 
@@ -21,6 +22,7 @@ struct Palette: Equatable, Sendable {
         func c(_ k: String) -> Color { hex[k].flatMap(Color.init(hex:)) ?? .accentColor }
         background = c("background"); card = c("card"); tint = c("tint"); accent = c("accent"); accent2 = c("accent2")
         ink = c("ink"); subtle = c("subtle"); blush = c("blush"); line = c("line")
+        alert = c("alert"); warn = c("warn"); ok = c("ok")
     }
 }
 
@@ -222,4 +224,56 @@ struct SoftFieldStyle: ViewModifier {
 
 extension View {
     func softField() -> some View { modifier(SoftFieldStyle()) }
+}
+
+/// スイッチの行：説明は左、スイッチは右端にそろえる
+struct SwitchRowStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Toggle(isOn: configuration.$isOn) { configuration.label.frame(maxWidth: .infinity, alignment: .leading) }
+            .toggleStyle(.switch)
+    }
+}
+
+extension EnvironmentValues {
+    /// 札を 2 列に並べられる広さか（Page が測って渡す）
+    @Entry var twoColumns = false
+}
+
+/// 広いときは 2 列、狭いときは左の列のあとに右の列を続けて 1 列にする（Windows 版 app.js の columns と同じ）
+struct Columns<Left: View, Right: View>: View {
+    @Environment(\.twoColumns) private var two
+    @ViewBuilder var left: Left
+    @ViewBuilder var right: Right
+
+    var body: some View {
+        let layout = two ? AnyLayout(HStackLayout(alignment: .top, spacing: 16)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+        // 縦は中身の高さにする（そうしないと、低いほうの列の行が高いほうに合わせて引き伸ばされる）
+        layout {
+            VStack(alignment: .leading, spacing: 16) { left }.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .topLeading)
+            VStack(alignment: .leading, spacing: 16) { right }.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+    }
+}
+
+/// 縦に送るページの土台。広さを測り、2 列にできるときだけ横に広げる
+struct PageScroll<Content: View>: View {
+    /// 札を 2 列にする広さ（サイドバーを除いた幅。Windows 版 style.css の @container と同じ値）
+    static var twoColumnWidth: CGFloat { 800 }
+    var allowsTwo = true
+    var vertical: CGFloat = 26
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        GeometryReader { geo in
+            let two = allowsTwo && geo.size.width >= Self.twoColumnWidth
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) { content }
+                    .environment(\.twoColumns, two)
+                    .frame(maxWidth: two ? 1120 : 600, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.vertical, vertical)
+                    .frame(maxWidth: .infinity)
+            }
+            .scrollContentBackground(.hidden)
+        }
+    }
 }

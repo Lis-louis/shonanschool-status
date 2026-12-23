@@ -38,7 +38,7 @@ struct MailPage: View {
             Text("大学メールは Google Workspace（Gmail）です。Google公式のログイン（ブラウザ）で読み取り専用の許可を出すと、メールを取得し、AI が内容ごとに整理します。")
                 .font(.caption).foregroundStyle(p.subtle)
             HStack {
-                Button("設定を開く") { store.selection = .settings }.buttonStyle(PrimaryButtonStyle())
+                Button("設定を開く") { store.openSettings(.ai) }.buttonStyle(PrimaryButtonStyle())
                 Button("Gmailを開く") { NSWorkspace.shared.open(URL(string: MailConfig.webURL)!) }.buttonStyle(SoftButtonStyle())
             }
         }
@@ -48,6 +48,11 @@ struct MailPage: View {
         let school = snap.messages.filter(\.isFromSchool)
         let counts = Dictionary(grouping: snap.messages.compactMap { $0.ai?.category }, by: { $0 }).mapValues(\.count)
         let overdueN = snap.messages.filter { $0.ai?.overdue == true }.count
+        let mailTodos = store.todos().filter { $0.source == .mail }
+        let items = snap.messages.filter { m in
+            (filter == nil || m.ai?.category == filter) && (!schoolOnly || m.isFromSchool || m.ai?.category == .moodle)
+        }
+        Columns {
         Card(title: "学校から届いていること", symbol: "sparkles", trailing: snap.email) {
             HStack {
                 stat(school.count, "大学から", p.accent)
@@ -62,19 +67,17 @@ struct MailPage: View {
                 }
             }
         }
-        let mailTodos = store.todos().filter { $0.source == .mail }
         Card(title: "メールで見つけたやること", symbol: "checklist", trailing: "\(mailTodos.count)件") {
             if mailTodos.isEmpty { StatusMessage(kind: .info, message: "メールで見つけたやることはありません。") }
             ForEach(mailTodos) { TodoRow(item: $0) }
         }
-        let items = snap.messages.filter { m in
-            (filter == nil || m.ai?.category == filter) && (!schoolOnly || m.isFromSchool || m.ai?.category == .moodle)
-        }
+        } right: {
         Card(title: filter?.label ?? "メール一覧", symbol: filter?.symbol ?? "tray", trailing: "\(items.count)通") {
-            Toggle("大学・Moodleからのメールだけ", isOn: $schoolOnly).toggleStyle(.switch).tint(p.accent)
+            Toggle("大学・Moodleからのメールだけ", isOn: $schoolOnly).toggleStyle(SwitchRowStyle()).tint(p.accent)
             if items.isEmpty { StatusMessage(kind: .info, message: "該当するメールはありません。") }
             ForEach(items.prefix(80)) { MailRow(mail: $0) }
             Text("検索条件：\(store.config.mail.searchQuery)").font(.caption2).foregroundStyle(p.subtle)
+        }
         }
     }
 
@@ -108,19 +111,20 @@ struct MailRow: View {
         let a = mail.ai
         let cat = a?.category
         let color: Color = cat == .action ? p.alert : cat == .classChange ? p.warn : p.accent2
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { withAnimation(.easeOut(duration: 0.15)) { open.toggle() } } label: {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: cat?.symbol ?? "sparkles").foregroundStyle(color).frame(width: 18)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline) {
                         Text(mail.subject).font(.system(.callout, design: .rounded).weight(mail.unread ? .bold : .regular))
-                            .lineLimit(open ? nil : 1).foregroundStyle(p.ink)
+                            .lineLimit(open ? nil : 1).foregroundStyle(p.ink).multilineTextAlignment(.leading)
                         Spacer()
                         Text(mail.date.formatted(.dateTime.month().day().locale(jaLocale))).font(.caption).foregroundStyle(p.subtle)
                     }
                     HStack(spacing: 6) {
                         Text(mail.from).font(.caption).foregroundStyle(p.subtle).lineLimit(1)
-                        if mail.unread { Chip(text: "未読", color: p.blush) }
+                        if mail.unread { Chip(text: "未読", color: p.accent) }
                         if a?.overdue == true { Chip(text: "督促・未完了？", color: p.alert) }
                         if let d = a?.due { Chip(text: "期限 " + d.formatted(.dateTime.month().day().locale(jaLocale)), color: p.alert) }
                         if a == nil { Chip(text: "AI が読んでいます", color: p.subtle) }
@@ -128,26 +132,32 @@ struct MailRow: View {
                     }
                     if let s = a?.summary, !s.isEmpty {
                         Label(s, systemImage: "sparkles").font(.caption).foregroundStyle(p.accent)
-                    } else {
-                        Text(mail.snippet).font(.caption).foregroundStyle(p.subtle).lineLimit(open ? nil : 1)
+                    } else if !open {
+                        Text(mail.snippet).font(.caption).foregroundStyle(p.subtle).lineLimit(1)
                     }
                     if let t = a?.todo, !t.isEmpty {
                         Label(t, systemImage: "checklist").font(.caption.weight(.bold)).foregroundStyle(p.alert)
                     }
-                    if open {
-                        Text(mail.snippet).font(.caption).foregroundStyle(p.subtle)
-                        Text("分類：\(cat?.label ?? "AI が読んでいます")（AI が本文を読んで付けました。まちがえることがあります）")
-                            .font(.caption2).foregroundStyle(p.accent)
-                        Button("Gmailで開く") { if let u = store.gmailURL(for: mail) { NSWorkspace.shared.open(u) } }
-                            .buttonStyle(SoftButtonStyle())
-                    }
                 }
+                Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption2).foregroundStyle(p.subtle).padding(.top, 4)
+            }
+            .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(open ? "押すと閉じます" : "押すと中身を開きます")
+            if open {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(mail.snippet).font(.caption).foregroundStyle(p.subtle).textSelection(.enabled)
+                    Text("分類：\(cat?.label ?? "AI が読んでいます")（AI が本文を読んで付けました。まちがえることがあります）")
+                        .font(.caption2).foregroundStyle(p.accent)
+                    Button("Gmailで開く") { if let u = store.gmailURL(for: mail) { NSWorkspace.shared.open(u) } }
+                        .buttonStyle(SoftButtonStyle())
+                }
+                .padding(.leading, 28)
             }
         }
         .padding(8)
         .background(cat == .action ? p.alert.opacity(0.06) : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .contentShape(Rectangle())
-        .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { open.toggle() } }
     }
 }
 
@@ -208,7 +218,7 @@ struct AIInviteCard: View {
             } else {
                 Button("AI に聞くをオンにする") { store.prefs.aiEnabled = true }.buttonStyle(PrimaryButtonStyle())
             }
-            Button("くわしく（設定）") { store.selection = .settings }.buttonStyle(.borderless)
+            Button("くわしく（設定）") { store.openSettings(.ai) }.buttonStyle(SoftButtonStyle())
         }
     }
 }
@@ -221,6 +231,7 @@ struct GmailSettingsCard: View {
     @State private var secret = ""
     @State private var error: String?
     @State private var editing = false
+    @State private var confirmSignOut = false
 
     var body: some View {
         @Bindable var store = store
@@ -233,7 +244,7 @@ struct GmailSettingsCard: View {
                 HStack {
                     Text("状態").font(.caption).foregroundStyle(p.subtle)
                     Spacer()
-                    if s.googleSignedIn { Chip(text: "連携中", symbol: "checkmark.seal.fill", color: .green) }
+                    if s.googleSignedIn { Chip(text: "連携中", symbol: "checkmark.seal.fill", color: p.ok) }
                     else if s.googleClientReady { Chip(text: "ログイン待ち", color: p.warn) }
                     else { Chip(text: "未設定", color: p.subtle) }
                 }
@@ -263,7 +274,7 @@ struct GmailSettingsCard: View {
                 }
                 HStack {
                     if s.googleSignedIn {
-                        Button("連携を解除") { Task { await s.signOut() } }.buttonStyle(SoftButtonStyle())
+                        Button("連携を解除") { confirmSignOut = true }.buttonStyle(SoftButtonStyle())
                     } else if s.googleBusy {
                         ProgressView().controlSize(.small)
                         Text("ブラウザでログインしてください…（5 分で時間切れになります）").font(.caption)
@@ -275,6 +286,9 @@ struct GmailSettingsCard: View {
                 Text("読み取り専用（gmail.readonly）です。大学・Moodle からのメールは、AI（lisorizon-MLX）が本文を読んで「何のメールか・すること・期限」をまとめます。Google フォームの「回答のコピー」メールで、フォームの課題を「回答済み」にします。本文と AI の結果はこの Mac のメモリの中だけで使い、保存しません。ログインはGoogleの公式ページ（既定のブラウザ）で行い、アプリはGoogleのパスワードを扱いません。")
                     .font(.caption).foregroundStyle(p.subtle).fixedSize(horizontal: false, vertical: true)
             }
+        }
+        .confirmationDialog("Gmail との連携を解除しますか？（もう一度読むには、Google でログインし直します）", isPresented: $confirmSignOut) {
+            Button("連携を解除", role: .destructive) { Task { await s.signOut() } }
         }
     }
 

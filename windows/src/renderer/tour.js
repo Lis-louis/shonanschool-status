@@ -121,6 +121,7 @@ const Tour = (() => {
     cur.i = Math.max(0, i);
     const st = TourPlan.STEPS[cur.steps[cur.i]];
     // section はその手順の前提の画面（until の手順でも、押す場所が見えるように先に移る）
+    if (st.target === 'login') V.settingsTab = 'login';
     if (st.section && V.selection !== st.section) navigate(st.section, st.mode);
     else if (st.mode && (st.section === 'moodle' ? V.moodleMode : V.campusMode) !== st.mode) navigate(st.section, st.mode);
     render();
