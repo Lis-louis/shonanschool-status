@@ -16,7 +16,9 @@
 }
 
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: var(--background); color: var(--ink); font-family: var(--font); font-size: 14px; }
+html, body { margin: 0; height: 100%; background: var(--background); color: var(--ink); font-family: var(--font); font-size: 14px;
+  /* BIZ UDPGothic は行の高さが字と同じで、決めておかないと行が詰まる */
+  line-height: 1.4; }
 body { overflow: hidden; -webkit-font-smoothing: antialiased; }
 button, input, select { font: inherit; color: inherit; }
 svg.i { width: 1em; height: 1em; flex: none; vertical-align: -0.125em; }
@@ -36,12 +38,12 @@ a { color: var(--accent); }
 #sidebar .nav { width: 100%; display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
 .nav button {
   position: relative;
-  display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: transparent; cursor: pointer;
-  padding: 9px 14px; border-radius: 14px; color: color-mix(in srgb, var(--ink) 80%, transparent); text-align: left; font-size: 14px;
+  display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; cursor: pointer;
+  padding: 9px 10px; border-radius: 14px; color: color-mix(in srgb, var(--ink) 80%, transparent); text-align: left; font-size: 14px;
 }
 .nav button:hover { background: color-mix(in srgb, var(--tint) 55%, transparent); }
 .nav button.on { background: var(--tint); color: var(--accent); font-weight: 700; }
-.nav button .label { flex: 1; }
+.nav button .label { flex: 1; white-space: nowrap; }
 .badge { font-size: 11px; font-weight: 700; color: var(--card); background: var(--alert); border-radius: 999px; padding: 2px 7px; }
 @media (max-width: 720px) {
   #sidebar { width: 64px; padding: 26px 8px; }
@@ -94,9 +96,9 @@ a { color: var(--accent); }
 /* 見出し */
 .pagetitle { display: flex; align-items: flex-start; gap: 12px; }
 .pagetitle .t { flex: 1; }
-.pagetitle h1 { margin: 0; font-size: 26px; display: flex; align-items: center; gap: 8px; }
+.pagetitle h1 { margin: 0; white-space: nowrap; font-size: clamp(19px, 5.6cqw, 26px); display: flex; align-items: center; gap: 8px; }
 .pagetitle h1 svg { color: var(--accent2); }
-.pagetitle .side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.pagetitle .side { white-space: nowrap; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .pagetitle p { margin: 4px 0 0; color: var(--subtle); }
 
 /* 札 */

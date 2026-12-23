@@ -27,3 +27,9 @@ paths:
 
 `CAMPUSHUB_SNAPSHOT=<出す先のフォルダ> swift test --filter SnapshotTests`（広い昼・狭い夜の PNG）。
 見本データと別の設定だけを使う。この変数があるときは、キーチェーンを読まない・書かない・消さない（`KeychainGuard`）。AI もオフのまま。
+
+## Windows での確かめ（2026-12-23）
+
+- Windows 11（ARM 版の VM。アプリは x64 を変換して動かした）で、サンプルデータの各画面・広い窓と狭い窓・夜の色・拡大率 150%・「元に戻す」・確認の画面を見た。
+- Windows の字（BIZ UDPGothic）は行の高さが字と同じなので、`body` の `line-height` を消さない。字の幅も Mac より広い。Mac で描いた画像だけでは、折り返しと行間は分からない。
+- 未確認：普通の Windows パソコン（x64）での速さ、本物のログインと Gmail をつないだ画面、AI をオンにした画面。
