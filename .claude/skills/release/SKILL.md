@@ -28,9 +28,10 @@ description: キャンパスハブの新しい版を出す・配布や自動更�
 - **未確認**：実際にダウンロードした .pkg を入れること（Mac はこの 1 台だけなので、確かめるならこの Mac で）。
 - 版は Windows 版と共通で、`windows/package.json` の `version` が唯一の元（`build-app.sh` が Info.plist の
   `CFBundleShortVersionString` に入れる。`APP_VERSION` で上書き可）。.app は arm64 + x86_64 のユニバーサル（`ARCHS="arm64"` で片方だけ）。
-- アプリ側：`Sources/CampusHub/Services/AppUpdater.swift` は**お知らせだけ**。.app で起動したときだけ、起動10秒後と3時間ごとに
-  GitHub API の releases を見て、今より新しい版のタグ（下書き・プレリリース以外）があれば（`UpdateCheck.pick`、テストあり）
-  画面上部の `UpdateBanner` に「インストーラーを開く」（その版の Release）と「自分で更新」（README.ja.md の `#mac-版`）を出す。
-  ダウンロード・入れ替えはしない。README の見出し「#### Mac 版」を変えるときは `UpdateCheck.howToUpdateURL` も直すこと。
-- **未確認**：お知らせの表示。`APP_VERSION=0.3.5 ./scripts/build-app.sh --install` で古い版として入れ、起動10秒後にバナーが出て
-  2つのボタンで Release と README が開くこと。
+- アプリ側：`Sources/CampusHub/Services/AppUpdater.swift`。Sparkle 2 が、Release の `appcast.xml` を起動10秒後と3時間ごとに見て、
+  新しい版を裏でダウンロードする。準備ができたら `UpdateBanner` の「更新する」で入れ替えて開き直す。押さずに終了しても入れ替わる。
+- **出したあとに必ず `./scripts/publish_mac_update.sh` を動かす**。GitHub が作った ZIP を手元の鍵で署名し、`appcast.xml` を Release に足す。
+  忘れると Mac 版に更新が届かない。鍵は外付け SSD の `dev/devtools/mac-app-update-key/`（鈴 Suzu と共通）。git・GitHub・記録に中身を書かない。
+  なくすと、入れてある Mac 版に更新を届けられなくなる。
+- 比べるのは `CFBundleVersion`（組み立てた UTC の日時）。手で決めた小さい番号に変えない。
+- 試すとき：`UPDATE_FEED`・`UPDATE_KEY` を渡して `build-app.sh` で組み立てると、手元の見本の更新を使える。`-installUpdateWhenReady YES` を付けて開くと、準備ができしだい入れ替える。

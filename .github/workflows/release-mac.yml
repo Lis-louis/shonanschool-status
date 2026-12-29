@@ -62,7 +62,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: pkg-${{ matrix.os }}
-          path: dist/CampusHub-*.pkg
+          path: |
+            dist/CampusHub-*.pkg
+            dist/CampusHub-*-mac.zip
           if-no-files-found: error
 
   release:
@@ -89,4 +91,5 @@ jobs:
             gh release create "v$V" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v$V" --generate-notes \
               || gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null
           fi
-          gh release upload "v$V" "$pkg" --clobber --repo "$GITHUB_REPOSITORY"
+          # 自動更新は、このあと Louis の Mac で scripts/publish_mac_update.sh を動かすと届く（署名の鍵を GitHub に置かないため）
+          gh release upload "v$V" "$pkg" "${pkg%.pkg}-mac.zip" --clobber --repo "$GITHUB_REPOSITORY"

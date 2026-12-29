@@ -11,7 +11,7 @@ NAME="キャンパスハブ"
 # アプリの版は Windows 版と共通（windows/package.json の "version"）。Release のタグ v<版> と自動更新の比較に使う。
 APP_VERSION="${APP_VERSION:-$(sed -n 's/^ *"version": *"\([0-9.]*\)".*/\1/p' windows/package.json | head -1)}"
 [[ -n "$APP_VERSION" ]] || { echo "windows/package.json から版を読めませんでした" >&2; exit 1; }
-VERSION="$(date +%Y%m%d.%H%M%S)"   # ビルドごとに変える（ドックのアイコンキャッシュ対策）
+VERSION="$(date -u +%Y%m%d.%H%M%S)"   # ビルドごとに増やす（ドックのアイコンキャッシュ対策と、自動更新の比較に使う）
 APP="build/${NAME}.app"
 
 # Apple シリコンと Intel の両方で動くようにする（ARCHS="arm64" などで変えられる）
@@ -31,6 +31,13 @@ cp packaging/AppIcon.icns "$APP/Contents/Resources/${ICON_NAME}.icns"
 # 鈴の画像など（SwiftPM のリソースバンドル）
 cp -R "$BIN_DIR/CampusHub_CampusHub.bundle" "$APP/Contents/Resources/"
 
+# 自動更新の部品（Sparkle）。XPCServices はサンドボックスのアプリ用なので外す
+mkdir -p "$APP/Contents/Frameworks"
+ditto "$BIN_DIR/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
+FW="$APP/Contents/Frameworks/Sparkle.framework"
+cp .build/checkouts/Sparkle/LICENSE "$APP/Contents/Resources/Sparkle-LICENSE.txt"
+rm -rf "$FW/XPCServices" "$FW/Versions/B/XPCServices"
+
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -47,10 +54,18 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.education</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>SUFeedURL</key><string>${UPDATE_FEED:-https://github.com/Lis-louis/shonanschool-status/releases/latest/download/appcast.xml}</string>
+  <key>SUPublicEDKey</key><string>${UPDATE_KEY:-ZPYUTGp0PfhHH8gn+POwxQ86FcTctRK7f1X18j7i+wk=}</string>
+  <key>SURequireSignedFeed</key><true/>
+  <key>SUVerifyUpdateBeforeExtraction</key><true/>
+  <key>SUEnableAutomaticChecks</key><true/>
+  <key>SUAutomaticallyUpdate</key><true/>
+  <key>SUScheduledCheckInterval</key><integer>10800</integer>
   <key>NSAppleEventsUsageDescription</key><string>「メール」の受信箱から Google フォームの「回答のコピー」だけを読み、課題に回答済みか確かめるために使います（送ることや消すことはしません）。</string>
 </dict></plist>
 PLIST
-codesign --force --deep --sign - "$APP"
+for part in "$FW/Versions/B/Autoupdate" "$FW/Versions/B/Updater.app" "$FW" "$APP"; do codesign --force --sign - "$part"; done
+codesign --verify --deep --strict "$APP"
 echo "作成しました: $APP（版 ${APP_VERSION}・$(lipo -archs "$APP/Contents/MacOS/CampusHub")）"
 
 if [[ "${1:-}" == "--install" ]]; then

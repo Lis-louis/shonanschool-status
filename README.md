@@ -91,18 +91,15 @@ To check right away, use **Settings → App → Check for updates** (or the menu
 
 #### macOS
 
-When a new version comes out, the Mac version tells you at the top of the window (it checks [Releases](https://github.com/Lis-louis/shonanschool-status/releases) at launch and every 3 hours after that). It doesn't replace itself, so update in one of these ways:
+The Mac version (0.16.0 and later) also updates itself. You don't need Terminal.
 
-- **With the installer**: click [インストーラーを開く], download the new `.pkg`, and install it as in option A (right after a release the `.pkg` may take a few minutes to appear)
-- **Yourself**: run this in Terminal (if you used option A, do steps 1–3 of option B first)
+1. It checks for a new version at launch and every 3 hours after that, and downloads it in the background.
+2. When it is ready, a message with an **更新する** (Update) button appears at the top of the window.
+3. Click it to replace the app and open it again (your Mac may ask for permission). If you just quit instead, the update is installed when you quit.
 
-```sh
-cd ~/shonanschool-status
-git pull
-./scripts/build-app.sh --install
-```
+Your settings and sign-in details carry over.
 
-CampusHub closes and the new version goes into Applications (your settings and sign-in details carry over). Open it again and you're done.
+> Versions up to 0.15.0 don't replace themselves. Install the new `.pkg` once, as in option A.
 
 To check right away, use **Settings → App → Check for updates** (or the menu **キャンパスハブ → アップデートを確認…**).
 
@@ -238,7 +235,7 @@ Windows and Mac share one version number: `"version"` in `windows/package.json` 
 
 GitHub Actions (`.github/workflows/release-windows.yml`) then runs the tests, builds the Windows installer, and publishes it to [Releases](https://github.com/Lis-louis/shonanschool-status/releases) (tag `v<version>`): `CampusHub-Setup-<version>.exe`, `.exe.blockmap`, and `latest.yml`.
 
-Once it is published, installed Windows copies show "Restart to update". The Mac version shows "a new version is available", and each user updates with the installer or `git pull`. The `.pkg` is added to the same Release automatically (`.github/workflows/release-mac.yml`).
+Once it is published, installed Windows copies show "Restart to update". The `.pkg` and the ZIP used for Mac updates are added to the same Release automatically (`.github/workflows/release-mac.yml`). Then run `./scripts/publish_mac_update.sh` to deliver the update to installed Mac copies.
 
 - Pushing without bumping `version` does nothing (the Release for that version already has its files).
 - Follow progress in the **Actions** tab on GitHub. To run it by hand: Actions → "Windows 版をリリース" → **Run workflow**. This also re-uploads any missing files after a failed run.

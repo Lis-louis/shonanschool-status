@@ -84,13 +84,12 @@ struct SettingsView: View {
                 Card(title: "アプリ", symbol: "sparkles") {
                     HStack {
                         Text("バージョン \(AppUpdater.currentVersion)").frame(maxWidth: .infinity, alignment: .leading)
-                        Button { Task { await store.updater.check(manual: true) } } label: {
+                        Button { store.updater.check() } label: {
                             Label("アップデートを確認", systemImage: "arrow.clockwise")
                         }
                         .buttonStyle(SoftButtonStyle())
-                        .disabled(store.updater.state == .checking)
                     }
-                    Text("新しいバージョンが出ると画面の上に知らせます。「インストーラーを開く」からダウンロードして入れるか、自分でビルドしている場合は、ターミナルで git pull と ./scripts/build-app.sh --install を実行すると更新できます（「自分で更新」で手順が開きます）。設定とログイン情報はそのまま引き継がれます。")
+                    Text("新しいバージョンは裏でダウンロードし、準備ができると画面の上に知らせます。「更新する」を押すと、入れ替えて開き直します（Mac の許可を求めることがあります）。押さずに終了しても、終了するときに更新します。設定とログイン情報はそのまま引き継がれます。")
                         .font(.caption).foregroundStyle(p.subtle)
                 }
 

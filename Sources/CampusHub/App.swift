@@ -30,7 +30,7 @@ struct CampusHubApp: App {
                 Button("診断ログのフォルダを開く") { NSWorkspace.shared.activateFileViewerSelecting([DiagFile.url]) }
             }
             CommandGroup(after: .appInfo) {
-                Button("アップデートを確認…") { Task { await store.updater.check(manual: true) } }
+                Button("アップデートを確認…") { store.updater.check() }
             }
         }
     }
@@ -140,22 +140,17 @@ struct UpdateBanner: View {
     var body: some View {
         let u = store.updater
         HStack(spacing: 10) {
-            switch u.state {
-            case .available(let v):
+            if let v = u.ready {
                 Image(systemName: "sparkles").foregroundStyle(p.accent)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("新しいバージョン \(v) が出ています").fontWeight(.semibold)
+                    Text("新しいバージョン \(v) の準備ができました").fontWeight(.semibold)
                     Text("今は \(AppUpdater.currentVersion)").font(.caption).foregroundStyle(p.subtle)
                 }
                 .lineLimit(1).minimumScaleFactor(0.85)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Button { u.openInstaller(v) } label: { Label("インストーラーを開く", systemImage: "arrow.down.circle") }
+                Button { u.install() } label: { Label("更新する", systemImage: "arrow.clockwise") }
                     .buttonStyle(PrimaryButtonStyle())
-                Button { u.openHowToUpdate() } label: { Label("自分で更新", systemImage: "terminal") }
-                    .buttonStyle(SoftButtonStyle())
                 Button("あとで") { u.hiddenVersion = v }.buttonStyle(SoftButtonStyle())
-            default:
-                EmptyView()
             }
         }
         .font(.system(.callout, design: .rounded))

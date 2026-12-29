@@ -44,4 +44,7 @@ sed -e "s/@VERSION@/$VERSION/g" -e "s/@ARCHS@/$ARCH_LIST/g" packaging/macos/dist
 SIGN=(); [[ -n "${PKG_SIGN_IDENTITY:-}" ]] && SIGN=(--sign "$PKG_SIGN_IDENTITY" --timestamp)
 rm -f "$OUT"
 productbuild --distribution "$TMP/distribution.xml" --resources "$TMP/resources" --package-path "$TMP" "${SIGN[@]}" "$OUT"
-echo "作成しました: $OUT"
+# 自動更新で使う ZIP（中身は .pkg と同じアプリ）
+ZIP="dist/CampusHub-${VERSION}-mac.zip"
+rm -f "$ZIP"; ditto -c -k --keepParent "$APP" "$ZIP"
+echo "作成しました: $OUT $ZIP"
