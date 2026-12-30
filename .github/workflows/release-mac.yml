@@ -88,7 +88,7 @@ jobs:
           [ -n "$pkg" ] || { echo "::error::どちらの Mac でも .pkg を作れませんでした"; exit 1; }
           # Windows 版が同時に Release を作ることがあるので、作れなければ（もうあれば）上げるだけにする
           if ! gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "v$V" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v$V" --generate-notes \
+            gh release create "v$V" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "キャンパスハブ $V" --generate-notes \
               || gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null
           fi
           # 自動更新は、このあと Louis の Mac で scripts/publish_mac_update.sh を動かすと届く（署名の鍵を GitHub に置かないため）

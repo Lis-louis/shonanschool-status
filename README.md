@@ -30,16 +30,21 @@
 
 ## Install
 
-Download the installer from [Releases (latest)](https://github.com/Lis-louis/shonanschool-status/releases/latest). On a Mac you can also build it yourself.
-
-| OS | File | Steps |
+| Your computer | Download | Size |
 |---|---|---|
-| Windows | `CampusHub-Setup-<version>.exe` from [Releases](https://github.com/Lis-louis/shonanschool-status/releases/latest) | Run it and follow the setup (install location → Install). Installs for the current user, no administrator rights needed. Creates desktop and Start menu shortcuts |
-| macOS | `CampusHub-<version>.pkg` | Open it and follow the steps (**macOS blocks it at first**; see "[Installing on a Mac](#installing-on-a-mac)"). You can also build it yourself. Runs on Apple silicon and Intel. |
+| Mac (macOS 14 or later, Apple silicon or Intel) | [**CampusHub-0.16.0.pkg**](https://github.com/Lis-louis/shonanschool-status/releases/download/v0.16.0/CampusHub-0.16.0.pkg) | about 7 MB |
+| Windows 10 or 11, 64-bit | [**CampusHub-Setup-0.16.0.exe**](https://github.com/Lis-louis/shonanschool-status/releases/download/v0.16.0/CampusHub-Setup-0.16.0.exe) | about 123 MB |
+
+[What's new](https://github.com/Lis-louis/shonanschool-status/releases/latest) · [Earlier versions](https://github.com/Lis-louis/shonanschool-status/releases)
+
+- **Mac**: macOS blocks the installer at first. Follow "[Installing on a Mac](#installing-on-a-mac)". You can also build it yourself.
+- **Windows**: run it and follow the setup (install location → Install). It installs for the current user, so no administrator rights are needed, and creates desktop and Start menu shortcuts.
 
 To uninstall: on Windows, use **Settings → Apps → Installed apps → キャンパスハブ → Uninstall**. On macOS, move キャンパスハブ from Applications to the Trash.
 
 > The installer is not code-signed yet, so SmartScreen may warn you the first time. Click **More info → Run anyway**.
+
+To check that your download is intact, compare the result of `shasum -a 256 <file>` (Mac) or `Get-FileHash <file>` (Windows PowerShell) with `SHA256SUMS.txt` on the [release page](https://github.com/Lis-louis/shonanschool-status/releases/latest).
 
 ### Installing on a Mac
 
@@ -315,6 +320,10 @@ If a link opens the wrong page: open the correct page in Campus Square's **Brows
 - On Windows, deadline notifications appear in the notification center only while the app is running.
 - If the university changes its sites, reading may stop working (check **Settings → Connection diagnostics**).
 - The app is shown in Japanese only.
+
+## Problems and requests
+
+Please use [Issues](https://github.com/Lis-louis/shonanschool-status/issues/new/choose). **Anyone can read them, so do not include your student number, ID, password, grades, or personal information (check your screenshots too).** Report security problems as described in [SECURITY](SECURITY.md).
 
 ## License
 

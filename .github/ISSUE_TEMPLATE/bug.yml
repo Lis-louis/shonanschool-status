@@ -1,0 +1,26 @@
+name: "不具合の報告"
+description: "うまく動かないこと"
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "だれでも見られます。学籍番号、ID、パスワード、成績、個人の情報（画面の写真に写ったものも）は書かないでください。安全にかかわる不具合は「Security」から知らせてください。"
+  - type: input
+    id: version
+    attributes: { label: "キャンパスハブ の版", placeholder: "0.16.0" }
+    validations: { required: true }
+  - type: dropdown
+    id: os
+    attributes: { label: 環境, options: ["Mac", "Windows"] }
+    validations: { required: true }
+  - type: dropdown
+    id: kind
+    attributes: { label: どこで, options: ["ログイン", "課題・締切", "時間割・休講", "出席", "AI・メール", "インストールと更新", "そのほか"] }
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes: { label: "起きたことと、そこまでの手順" }
+    validations: { required: true }
+  - type: textarea
+    id: expected
+    attributes: { label: どうなってほしかったか }

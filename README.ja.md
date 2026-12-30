@@ -30,16 +30,21 @@
 
 ## インストール
 
-[Releases（最新版）](https://github.com/Lis-louis/shonanschool-status/releases/latest) からインストーラーをダウンロードしてください。Mac は、自分でビルドして入れることもできます。
-
-| OS | ファイル | 手順 |
+| お使いのパソコン | ダウンロード | 大きさ |
 |---|---|---|
-| Windows | [Releases](https://github.com/Lis-louis/shonanschool-status/releases/latest) の `CampusHub-Setup-<バージョン>.exe` | 実行してセットアップの案内に従う（インストール先 → インストール）。自分のユーザー用にインストールするので管理者権限は不要。デスクトップとスタートメニューにショートカットができます |
-| macOS | `CampusHub-<バージョン>.pkg` | 開いて案内に従う（**最初に止められます**。下の「[Mac 版の入れ方](#mac-版の入れ方)」へ）。自分でビルドもできます。Apple シリコン・Intel の両方で動きます |
+| Mac（macOS 14 以降、Apple シリコン・Intel） | [**CampusHub-0.16.0.pkg**](https://github.com/Lis-louis/shonanschool-status/releases/download/v0.16.0/CampusHub-0.16.0.pkg) | 約 7 MB |
+| Windows 10・11（64ビット） | [**CampusHub-Setup-0.16.0.exe**](https://github.com/Lis-louis/shonanschool-status/releases/download/v0.16.0/CampusHub-Setup-0.16.0.exe) | 約 123 MB |
+
+[変わった点を見る](https://github.com/Lis-louis/shonanschool-status/releases/latest) ・ [前の版を見る](https://github.com/Lis-louis/shonanschool-status/releases)
+
+- **Mac**：最初に macOS に止められます。下の「[Mac 版の入れ方](#mac-版の入れ方)」のとおりに進めてください。自分でビルドもできます
+- **Windows**：実行してセットアップの案内に従います（インストール先 → インストール）。自分のユーザー用に入るので管理者権限は不要です。デスクトップとスタートメニューにショートカットができます
 
 アンインストール：Windows は **設定 → アプリ → インストールされているアプリ → キャンパスハブ → アンインストール**。macOS は「アプリケーション」の キャンパスハブ をゴミ箱へ。
 
 > インストーラーはまだコード署名していないため、初回に SmartScreen が出ることがあります。そのときは **詳細情報 → 実行** をクリックしてください。
+
+正しいファイルか確かめたいときは、Mac は `shasum -a 256 ファイル名`、Windows は PowerShell の `Get-FileHash ファイル名` の結果を、[リリースのページ](https://github.com/Lis-louis/shonanschool-status/releases/latest)の `SHA256SUMS.txt` と比べてください。
 
 ### Mac 版の入れ方
 
@@ -347,6 +352,10 @@ scripts/                  Mac 版 .app / Windows 版 .exe のビルドスクリ�
 
 - Windows 版の締切の通知は、アプリを起動している間だけ Windows の通知センターに出る
 - 大学がサイトの作りを変えると、読み取りがうまくいかなくなることがある（**設定 → 接続の診断** で確認）
+
+## 不具合と要望
+
+[Issues](https://github.com/Lis-louis/shonanschool-status/issues/new/choose) から知らせてください。**だれでも見られるので、学籍番号、ID、パスワード、成績、個人の情報（画面の写真に写ったものも）は書かないでください。** 安全にかかわる不具合は、[SECURITY](SECURITY.md) の方法で知らせてください。
 
 ## ライセンス
 
